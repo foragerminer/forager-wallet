@@ -86,6 +86,10 @@ pub enum Family {
     /// CryptoNote's, but the keys come from a seed and a 26-word phrase no CryptoNote wallet reads,
     /// so it is its own family: a Monero address is not a Zano payout.
     Zano,
+    /// QRL (Quantum Resistant Ledger): `Q` and 78 hex characters encoding `descriptor(3) ‖
+    /// SHA256(descriptor ‖ XMSS root ‖ public seed) ‖ checksum(4)`, where the checksum is the last
+    /// four bytes of SHA-256 over the 35 bytes before it (`theQRL/qrllib` `src/qrl/qrlHelper.h`).
+    Qrl,
 }
 
 /// Zano's normal-address network prefix, `0xc5` (`Zx…`): `CURRENCY_PUBLIC_ADDRESS_BASE58_PREFIX`
@@ -316,6 +320,9 @@ pub enum FamilyParams {
     /// Zano has no per-coin parameters: its prefixes are the protocol constants
     /// [`ZANO_ADDRESS_PREFIX`] and [`ZANO_AUDITABLE_ADDRESS_PREFIX`], and only mainnet is modelled.
     Zano,
+    /// QRL has no per-coin parameters: the descriptor inside the address names the hash and the tree
+    /// height, and the address form is the same on every network.
+    Qrl,
 }
 
 impl FamilyParams {
@@ -342,6 +349,7 @@ impl FamilyParams {
             FamilyParams::Xelis => Family::Xelis,
             FamilyParams::Tari => Family::Tari,
             FamilyParams::Zano => Family::Zano,
+            FamilyParams::Qrl => Family::Qrl,
         }
     }
 
@@ -1224,6 +1232,17 @@ pub static COINS: &[CoinSpec] = &[
         name: "Zano",
         hd_slip44: None,
         params: FamilyParams::Zano,
+    },
+    // ---- QRL family ----
+    // QRL (Quantum Resistant Ledger, RandomX merge-mined): an XMSS key, whose address is derived
+    // from a 51-byte extended seed ("hexseed"). Address form: theQRL/qrllib@2492c607
+    // src/qrl/qrlHelper.h L17-37. SLIP-44 238 is registered to QRL, but QRL wallets do not derive
+    // through BIP32, so there is no HD path. XMSS keys are stateful: see `families::qrl`.
+    CoinSpec {
+        ticker: "qrl",
+        name: "QRL",
+        hd_slip44: None,
+        params: FamilyParams::Qrl,
     },
     // SCASH ("Satoshi Cash", RandomX): Bitcoin's base58 bytes (P2PKH 0x00, WIF 0x80; testnet
     //      0x6f / 0xef) with its OWN bech32 HRP "scash" (testnet "tscash"). The witness program is
@@ -2153,6 +2172,7 @@ mod tests {
                 FamilyParams::Xelis => Family::Xelis,
                 FamilyParams::Tari => Family::Tari,
                 FamilyParams::Zano => Family::Zano,
+                FamilyParams::Qrl => Family::Qrl,
             };
             assert_eq!(spec.family(), expected, "{}", spec.ticker);
         }

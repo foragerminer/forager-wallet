@@ -298,6 +298,20 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("a raw seed into Quantus's own wallet is UNVERIFIED (its mnemonic import");
         println!("cannot produce this seed). Keep the seed and pass only the address to --wallet.");
     }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Qrl) {
+        println!();
+        println!("WARNING: XMSS KEYS ARE STATEFUL. Each signature uses up a one-time key index,");
+        println!("and an index used twice makes the address unsafe. Import this hexseed into ONE");
+        println!("QRL wallet and sign only from it. Never sign from two wallets, or two copies of");
+        println!(
+            "one wallet, that hold the same seed: neither knows which indexes the other used."
+        );
+        println!("This tool never signs. The address has 1,024 signatures (height 10, SHAKE128).");
+        println!();
+        println!("The raw key is the QRL hexseed (descriptor 010500 + 48-byte seed). Open it in");
+        println!("the official web wallet (wallet.theqrl.org, \"Open wallet\", hexseed) or with");
+        println!("`qrl wallet_recover --seed-type hexseed`, and confirm the same Q address there.");
+    }
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Tari) {
         println!();
         println!(
@@ -568,6 +582,7 @@ fn family_label(family: Family) -> &'static str {
         Family::Nock => "Nockchain (base58 v1 payee hash, Tip5; no checksum)",
         Family::Xelis => "Xelis (bech32 xel:, Ristretto255)",
         Family::Tari => "Tari (base58 dual address, CipherSeed)",
+        Family::Qrl => "QRL (Q + hex, XMSS hexseed; stateful key)",
         Family::Zano => "Zano (Zx, 26-word seed phrase)",
     }
 }

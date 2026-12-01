@@ -51,6 +51,10 @@ zeroize = "1"
 # FIPS 204 ML-DSA-87 key generation from a 32-byte seed, for Quantus addresses. RustCrypto, pure
 # Rust, Apache-2.0 OR MIT. Chosen over Quantus's own `qp-rusty-crystals-dilithium` (GPL-3.0).
 ml-dsa = { version = "=0.1.2", default-features = false }
+# SHAKE128/SHAKE256 (FIPS 202), for QRL's XMSS seed expansion and tree hash. RustCrypto, pure Rust,
+# MIT OR Apache-2.0. Already in the tree through `ml-dsa` at this version, so declaring it adds no
+# crate. No default features: `alloc` is unused.
+shake = { version = "=0.1.0", default-features = false }
 # Poseidon2 over Goldilocks: Quantus's account-id hash (`hash_bytes(public_key)`). MIT-0, and it
 # has no dependencies of its own.
 qp-poseidon-core = { version = "=3.1.0", default-features = false }

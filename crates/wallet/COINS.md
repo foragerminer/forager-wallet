@@ -30,6 +30,7 @@ Run `forager-wallet list` for the live table — this file documents it, and a t
 | Xelis | bech32 (classic checksum, not bech32m) with a `:` separator: `xel:` + (compressed `s^-1 * H` ‖ type `0x00`) | Ristretto255 |
 | Tari | base58(network) ‖ base58(features) ‖ base58(view key ‖ spend key ‖ DammSum), keys from a 24-word CipherSeed | Ristretto255 |
 | Zano | CryptoNote block-base58 of varint(0xc5) ‖ spend key ‖ view key ‖ Keccak-256[..4]; keys from a 32-byte seed and a 26-word phrase | ed25519 |
+| QRL | `Q` + hex(descriptor ‖ SHA256(descriptor ‖ XMSS root ‖ public seed) ‖ checksum[4]); the root of an XMSS tree from a 51-byte hexseed | none (hash-based, XMSS) |
 
 ## The coin table
 
@@ -121,6 +122,7 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `xel` | Xelis | Xelis | `xel:…` | — |
 | `xtm` | Tari | Tari | `12…` | — |
 | `zano` | Zano | Zano | `Zx…` | — |
+| `qrl` | QRL | QRL | `Q010500…` | — |
 
 These rows need a word of explanation:
 
@@ -139,6 +141,16 @@ These rows need a word of explanation:
   `SaLv…` form; `restore <spend-hex> --coin sal` on the same secret now prints the `SC1…` one. The
   printed view key is the legacy one: it watches the `SaLv…` address and cannot see Carrot
   payments. Mainnet only.
+- **`qrl`** — **XMSS keys are stateful.** Every QRL signature uses up a one-time key index, and an
+  index used twice makes the address unsafe. Open the hexseed in ONE wallet and sign only from it;
+  never sign from two wallets, or two copies of one wallet, that hold the same seed. This tool only
+  derives the address and never signs. `new` mints the web wallet's default tree: SHAKE128, height
+  10 (1,024 signatures), descriptor `010500`. The secret is the 102-hex-character hexseed, which
+  the web wallet (wallet.theqrl.org, "Open wallet") and the node CLI (`qrl wallet_recover
+  --seed-type hexseed`) open; `restore <hexseed> --coin qrl` re-derives the address from any
+  XMSS descriptor up to height 18. The derivation is clean-room from `theQRL/qrllib` and matches
+  six of its and the QRL node's published vectors, heights 4 to 10. QRL's 34-word mnemonic is not
+  printed; the web wallet shows it after opening the hexseed.
 - **`xdag`** — an XDAG address is `base58check(HASH160(pubkey))` with **no** version byte, so
   nothing constrains its leading characters, or even its length: privkey `0000…0001` mints
   `BgGZ9tcN4rm9KBzDn7KprQz87SZ1k5oUs` (33 characters) and `0000…0002` mints
@@ -555,7 +567,6 @@ official wallet named here, not with this tool.
 | Coin | Why not | Use instead |
 |---|---|---|
 | Abelian (ABEL) | Its addresses are post-quantum lattice keys, and no licensed, audited implementation of its key scheme exists outside the project's own wallet. Reimplementing it here would be the only check of itself. | Abelian Desktop Wallet Pro, or `abewalletmlp` |
-| QRL | Its keys are XMSS hash-based signatures, and there is no audited Rust XMSS implementation to build on. An XMSS key is also stateful: one used outside its own wallet can be made unsafe by reuse. | The official QRL wallet, wallet.theqrl.org |
 | Iron Fish (IRON) | The network went into maintenance mode in April 2026 ([Iron Fish Foundation, 2026-04-20](https://ironfish.network/learn/blog/2026-04-20)), and on 2026-10-30 an inflation vulnerability was disclosed, after which support for the network ended. New payout addresses on that chain are not something to encourage. | The official Iron Fish wallet, if you must |
 | Ryo (RYO) | It is CryptoNote-framed, but its key scheme is not Monero's, so neither the `cryptonote:` token nor any row here derives its keys or its seed correctly. | The official Ryo wallet |
 | Luxcoin (LUX) | The chain is inactive: there is no live network to pay out on. | — |
