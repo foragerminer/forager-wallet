@@ -58,7 +58,7 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `btc` | Bitcoin | SegWit v0 | `bc1q…` | `m/84'/0'` |
 | `ltc` | Litecoin | SegWit v0 | `ltc1q…` | `m/84'/2'` |
 | `vtc` | Vertcoin | SegWit v0 | `vtc1q…` | `m/84'/28'` |
-| `scash` | Scash | SegWit v0 | `bc1q…` | — |
+| `scash` | Scash | SegWit v0 | `scash1q…` | — |
 | `alpha` | Unicity Alpha | SegWit v0 | `alpha1q…` | — |
 | `qtc` | Qubitcoin | SegWit v0 | `bc1q…` | — |
 | `kcn` | Kylacoin | SegWit v0 | `kc1q…` | `m/84'/942'` |
@@ -124,9 +124,12 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 
 These rows need a word of explanation:
 
-- **`scash`** — `bc1q…` is not a typo. Scash left Bitcoin's base58 and bech32 parameters unchanged,
-  so a Scash address is byte-identical to the Bitcoin address for the same key, and no encoding can
-  tell the two apart. Check which chain you are paying before you paste one.
+- **`scash`** — Scash kept Bitcoin's base58 bytes (P2PKH `0x00`, WIF `0x80`) but has its own bech32
+  prefix, `scash1q…` (testnet `tscash1q…`). Scash Core's source also carries Bitcoin's own chain
+  parameters, with the `bc` prefix, and releases of this tool up to and including 0.5.2 read those
+  and minted `bc1q…` for `scash`. Scash pools refuse that form. The key is unchanged: re-encode the
+  same witness program under `scash`, or run `restore <wif> --coin scash`, to get the `scash1q…`
+  address. `--legacy` still gives the `1…` form, which is byte-identical to Bitcoin's.
 - **`xdag`** — an XDAG address is `base58check(HASH160(pubkey))` with **no** version byte, so
   nothing constrains its leading characters, or even its length: privkey `0000…0001` mints
   `BgGZ9tcN4rm9KBzDn7KprQz87SZ1k5oUs` (33 characters) and `0000…0002` mints
@@ -314,7 +317,7 @@ and `forager-addr` reports one as unrecognized rather than guessing.
 **Some rows share another coin's address bytes.** A chain that copied its parent's version and WIF
 bytes mints the same address for the same key, and no encoding can tell the two apart:
 
-- `qtc` and `scash` are Bitcoin's (`bc1q…` and `1…`).
+- `qtc` is Bitcoin's (`bc1q…` and `1…`), and so is `scash --legacy` (`1…`).
 - `rtm`, `avn` and `xbtx` are Ravencoin's (`R…`, WIF `0x80`).
 - `vrsc`, and `rin --legacy`, are Komodo's (`R…`, WIF `0xbc`).
 - `xvg` and `dnr` are Dogecoin's (`D…`, WIF `0x9e`).

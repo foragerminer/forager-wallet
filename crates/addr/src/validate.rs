@@ -868,6 +868,10 @@ mod tests {
             // Qubitcoin: payouts of blocks 117951 and 117929, explorer.qverse.pro/api/blocks.
             ("qtc", "bc1qj6s4a20mdnzap5e8uhag3w6psvts737w89nc4f", "qverse 117951"),
             ("qtc", "146jCcRXDZrXbgxUrxe6BKZWxL8S3nz9bY", "qverse 117929"),
+            // Scash: coinbase payee of blocks 156100-156370, explorer.scash.tv (read 2026-12-01), and
+            // the donation address of the Scash web wallet Forlingham/scash_web_wallet_next.js.
+            ("scash", "scash1q3htq8u2x95rv7ycva8v7wnhnare2na2wdaqycs", "scash.tv 156370"),
+            ("scash", "scash1qy48v7frkutlthqq7uqs8lk5fam24tghjdxqtf5", "scash web wallet"),
             // Kylacoin: pool payees, kylacoin.cedric-crispin.com (blocks 2426865 and 2376905).
             ("kcn", "CLVStAuLgfgo2RERvowpDVoJ8Jfhy1RYf2", "cedric-crispin 2426865"),
             ("kcn", "CdZxZLWW5aK83ytquWzynezYB2vPgUMRen", "cedric-crispin"),

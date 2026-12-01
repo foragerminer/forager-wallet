@@ -471,7 +471,7 @@ pub static COINS: &[CoinSpec] = &[
             p2pkh_version_testnet: Some(&[0x4a]),
         },
     },
-    // QTC (Qubitcoin, qhash): address bytes BYTE-IDENTICAL to Bitcoin, like `scash` below —
+    // QTC (Qubitcoin, qhash): address bytes BYTE-IDENTICAL to Bitcoin —
     //      PUBKEY_ADDRESS=0, SECRET_KEY=128(0x80), bech32_hrp="bc", SegwitHeight=1.
     //      Source: super-quantum/qubitcoin@6c4f95a4c9b8975526fc7cb2eb32c721ab178cde
     //      src/kernel/chainparams.cpp L183 (PUBKEY_ADDRESS), L185 (SECRET_KEY), L189 (bech32_hrp).
@@ -1210,17 +1210,24 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::Zano,
     },
-    // SCASH ("Satoshi Cash", RandomX): address bytes left BYTE-IDENTICAL to Bitcoin — P2PKH
-    // 0x00, WIF 0x80, bech32 HRP "bc"; testnet 0x6f/"tb". So a SCASH address is indistinguishable
-    // from a BTC one (same encoder, same bytes).  Source: scashnetwork/scash (MIT),
-    // src/kernel/chainparams.cpp (base58Prefixes + bech32_hrp unchanged from Bitcoin).
+    // SCASH ("Satoshi Cash", RandomX): Bitcoin's base58 bytes (P2PKH 0x00, WIF 0x80; testnet
+    //      0x6f / 0xef) with its OWN bech32 HRP "scash" (testnet "tscash"). The witness program is
+    //      the same HASH160 as Bitcoin's for a given key; only the HRP and checksum differ.
+    //      Source: scashnetwork/scash@adf24717a49d8c9c52fa54e1b175641e652f87b5 (MIT, branch
+    //      `scash_master`, the network's default) src/kernel/chainparams.cpp: `CScashMainParams`
+    //      L638 (PUBKEY_ADDRESS), L640 (SECRET_KEY), L644 (bech32_hrp "scash");
+    //      `CScashTestNetParams` L741, L747 (bech32_hrp "tscash"). The same file's `CMainParams`
+    //      (L151, "bc") is Bitcoin's own chain, kept by the fork and NOT Scash's network: an
+    //      earlier revision of this row read that class and minted `bc1q…`, which Scash pools
+    //      refuse. Live corroboration: the Scash web wallet Forlingham/scash_web_wallet_next.js
+    //      (README, donation address) pays `scash1qy48v7frkutlthqq7uqs8lk5fam24tghjdxqtf5`.
     CoinSpec {
         ticker: "scash",
         name: "Scash",
         hd_slip44: None,
         params: FamilyParams::SegwitV0 {
-            hrp: "bc",
-            hrp_testnet: Some("tb"),
+            hrp: "scash",
+            hrp_testnet: Some("tscash"),
             wif: 0x80,
             p2pkh_version: &[0x00],
             p2pkh_version_testnet: Some(&[0x6f]),

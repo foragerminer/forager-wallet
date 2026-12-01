@@ -943,16 +943,29 @@ mod tests {
         ));
     }
 
-    /// SCASH — address bytes are byte-identical to Bitcoin (unchanged base58/bech32 params), so
-    /// privkey=1 yields the exact BIP173 Bitcoin vector.  KAT anchored by `btc_segwit_v0_privkey_one`.
-    /// Source: scashnetwork/scash (MIT) src/kernel/chainparams.cpp — Bitcoin prefixes unchanged.
+    /// SCASH — Bitcoin's base58 bytes under its own bech32 HRP "scash"
+    /// (scashnetwork/scash@adf24717 src/kernel/chainparams.cpp L644, `CScashMainParams`).
+    ///
+    /// The expected address is BIP173's privkey=1 witness program
+    /// `751e76e8199196d454941c45d1b3a323f1433bd6` (the program of BIP173's own
+    /// `bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4`) encoded under HRP `scash` by a from-scratch
+    /// transcription of BIP173's Python reference encoder (sipa/bech32 `segwit_addr.py`), which
+    /// reproduces that BIP173 vector under `bc` and decodes the live Scash address
+    /// `scash1qy48v7frkutlthqq7uqs8lk5fam24tghjdxqtf5` (a Scash web wallet's published donation
+    /// address) with a valid checksum.  Legacy P2PKH (version 0x00) stays Bitcoin's.
     #[test]
-    fn scash_matches_bitcoin_bytes() {
+    fn scash_hrp_over_bitcoin_hash160() {
         let w = address_from_secret("scash", PRIV1, Network::Mainnet).unwrap();
-        assert_eq!(w.address, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
-        // Legacy P2PKH (version 0x00) is likewise identical to Bitcoin's.
+        assert_eq!(w.address, "scash1qw508d6qejxtdg4y5r3zarvary0c5xw7kzck46d");
         let l = address_from_secret_kind("scash", PRIV1, Network::Mainnet, true).unwrap();
         assert_eq!(l.address, "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH");
+        // Same WIF as Bitcoin (SECRET_KEY 128, L640): the restore path is unchanged.
+        match w.secret_std {
+            SecretStd::Wif(s) => {
+                assert_eq!(s, "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn");
+            }
+            _ => panic!("expected SecretStd::Wif"),
+        }
     }
 
     /// ALPHA (Unicity) — Bitcoin params except bech32 HRP "alpha".  The witness program (5-bit
