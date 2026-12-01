@@ -1,4 +1,5 @@
 pub(crate) mod alephium;
+pub(crate) mod carrot;
 pub(crate) mod conflux;
 pub(crate) mod cryptonote;
 pub(crate) mod epic;
@@ -8,6 +9,7 @@ pub(crate) mod groestlcoin;
 pub(crate) mod nock;
 pub(crate) mod noid;
 pub mod p2pkh;
+pub(crate) mod qrl;
 pub(crate) mod quai;
 pub(crate) mod quantus;
 pub(crate) mod segwitv0;

@@ -16,3 +16,14 @@ sha2 = "0.11"
 strip = true
 lto = "thin"
 codegen-units = 1
+
+# QRL's known-answer tests build XMSS trees of up to 1,024 leaves, about 3.4 million SHAKE calls
+# for the height-10 vector. Unoptimized, the hash crates make that test take tens of seconds;
+# optimizing just them (not this workspace's own code) brings it to a few. Release builds are
+# unaffected.
+[profile.dev.package.keccak]
+opt-level = 3
+[profile.dev.package.shake]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3

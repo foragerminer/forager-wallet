@@ -149,7 +149,14 @@ fn coin_table_rows(md: &str) -> Vec<Row> {
 /// `abandon … about` phrase) whatever `secret` is.
 fn mint(ticker: &str, secret: &str) -> String {
     const QUAI_KEY: &str = "1fc6218883bef255c4a260ad754511db8ffa0fd9053c8ccfd7f9675682fc9233";
+    // A QRL secret is a 51-byte hexseed: the generator's own descriptor, then the 32-byte key
+    // padded to the 48-byte seed.
+    let qrl;
     let secret = match coins::lookup(ticker) {
+        Some(s) if s.family() == Family::Qrl => {
+            qrl = format!("010500{secret}{}", "0".repeat(32));
+            &qrl
+        }
         Some(s) if s.family() == Family::Tari => &secret[secret.len() - 32..],
         Some(s) if matches!(s.params, coins::FamilyParams::Quai) => QUAI_KEY,
         _ => secret,
@@ -322,9 +329,13 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // value, which is exactly what lets these rows be decided where Alephium's cannot.
         // Zano mints its normal address, `varint(0xc5) ‖ spend ‖ view ‖ Keccak[..4]`, in the same
         // fixed-width blocks, so the same bracket decides it.
-        coins::FamilyParams::CryptoNote { .. } | coins::FamilyParams::Zano => {
+        // Salvium's Carrot address is the same encoding under its own prefix.
+        coins::FamilyParams::CryptoNote { .. }
+        | coins::FamilyParams::Carrot { .. }
+        | coins::FamilyParams::Zano => {
             let network_byte = match spec.params {
-                coins::FamilyParams::CryptoNote { network_byte, .. } => network_byte,
+                coins::FamilyParams::CryptoNote { network_byte, .. }
+                | coins::FamilyParams::Carrot { network_byte, .. } => network_byte,
                 _ => coins::ZANO_ADDRESS_PREFIX,
             };
             let mut lo = Vec::new();
@@ -382,6 +393,9 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // are encoded on their own, one character each (`forager_addr::codec::tari::encode`), so
         // the mainnet network `1` and the one-sided features `2` open every address.
         coins::FamilyParams::Tari => Leading::Forced("12".to_string()),
+        // `'Q' ‖ hex(descriptor ‖ …)`: the generator writes the descriptor `010500` (XMSS,
+        // SHAKE128, height 10) verbatim as the first three bytes, and hex has no carry.
+        coins::FamilyParams::Qrl => Leading::Forced("Q010500".to_string()),
         // `base58check([0x01, 0x00] ‖ 02|03 ‖ key)`: the version bytes and the `02`/`03` lead fix
         // the top bytes, so the first two characters are always `es` (the fixed-fill brackets run
         // `esWJ`..`esaC`; epic-wallet documents mainnet as `es`).

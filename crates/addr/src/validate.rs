@@ -114,6 +114,11 @@ pub fn detect_family(addr: &str) -> Option<Family> {
         }
     }
 
+    // 1b'. QRL: `Q` + 78 hex characters, checksum verified. See [`qrl_family`].
+    if qrl_family(a) {
+        return Some(Family::Qrl);
+    }
+
     // 1c. Epic Cash epicbox address: `Base58Check([1, 0] ‖ pubkey(33))` with an optional
     //     `epicbox://` prefix and an optional `@domain[:port]` suffix. See [`epic_epicbox`].
     if epic_epicbox(a) {
@@ -390,6 +395,7 @@ pub fn family_name(f: Family) -> &'static str {
         Family::Xelis => "Xelis (bech32 xel:)",
         Family::Zano => "Zano (Zx / aZx)",
         Family::Tari => "Tari (base58 dual address)",
+        Family::Qrl => "QRL (Q + hex, XMSS)",
     }
 }
 
@@ -477,6 +483,10 @@ fn cryptonote_prefixes() -> impl Iterator<Item = u64> {
                 network_byte,
                 network_byte_testnet,
             } => [Some(network_byte), network_byte_testnet],
+            FamilyParams::Carrot {
+                network_byte,
+                legacy_network_byte,
+            } => [Some(network_byte), Some(legacy_network_byte)],
             _ => [None, None],
         })
         .flatten()
@@ -772,6 +782,36 @@ fn zano_family(a: &str) -> Option<Family> {
         .then_some(Family::Zano)
 }
 
+/// Hex characters after the `Q` of a QRL address: 39 bytes.
+const QRL_HEX_LEN: usize = 78;
+
+/// Whether `a` is a QRL address: `Q` then 39 hex-encoded bytes, `descriptor(3) ‖ hash(32) ‖
+/// checksum(4)`, where the checksum is `SHA256(descriptor ‖ hash)[28..32]` and the descriptor names
+/// XMSS, the SHA256_2X address format and a known hash (SHA2-256, SHAKE128 or SHAKE256).
+///
+/// Source: `theQRL/qrllib@2492c607` `src/qrl/qrlHelper.h` L17-37 (`getAddress`,
+/// `addressIsValid`) and `src/qrl/qrlDescriptor.h`. The node strips the `Q` and reads the hex in
+/// either case (`theQRL/QRL` `src/qrl/core/misc/helper.py`, `parse_qaddress`), so either case is
+/// accepted here.
+fn qrl_family(a: &str) -> bool {
+    let Some(hex) = a.strip_prefix('Q') else {
+        return false;
+    };
+    if hex.len() != QRL_HEX_LEN {
+        return false;
+    }
+    let Some(raw) = crate::hexbytes::decode(hex) else {
+        return false;
+    };
+    let (sig_and_hash, format_and_height) = (raw[0], raw[1]);
+    let descriptor_ok = sig_and_hash >> 4 == 0
+        && sig_and_hash & 0x0f <= 2
+        && format_and_height >> 4 == 0
+        && raw[2] == 0;
+    let (body, checksum) = raw.split_at(35);
+    descriptor_ok && Sha256::digest(body)[28..] == *checksum
+}
+
 /// Whether a decoded base58check payload is `version ‖ hash160` for a version prefix the coin table
 /// models.
 ///
@@ -868,6 +908,10 @@ mod tests {
             // Qubitcoin: payouts of blocks 117951 and 117929, explorer.qverse.pro/api/blocks.
             ("qtc", "bc1qj6s4a20mdnzap5e8uhag3w6psvts737w89nc4f", "qverse 117951"),
             ("qtc", "146jCcRXDZrXbgxUrxe6BKZWxL8S3nz9bY", "qverse 117929"),
+            // Scash: coinbase payee of blocks 156100-156370, explorer.scash.tv (read 2026-12-01), and
+            // the donation address of the Scash web wallet Forlingham/scash_web_wallet_next.js.
+            ("scash", "scash1q3htq8u2x95rv7ycva8v7wnhnare2na2wdaqycs", "scash.tv 156370"),
+            ("scash", "scash1qy48v7frkutlthqq7uqs8lk5fam24tghjdxqtf5", "scash web wallet"),
             // Kylacoin: pool payees, kylacoin.cedric-crispin.com (blocks 2426865 and 2376905).
             ("kcn", "CLVStAuLgfgo2RERvowpDVoJ8Jfhy1RYf2", "cedric-crispin 2426865"),
             ("kcn", "CdZxZLWW5aK83ytquWzynezYB2vPgUMRen", "cedric-crispin"),
@@ -989,7 +1033,8 @@ mod tests {
                         assert_eq!(detected, Some(Family::P2pkh), "{ticker} {addr}");
                     }
                 }
-                FamilyParams::CryptoNote { network_byte, .. } => {
+                FamilyParams::CryptoNote { network_byte, .. }
+                | FamilyParams::Carrot { network_byte, .. } => {
                     let raw = cryptonote::decode(addr).expect("block base58");
                     let (prefix, _) = cryptonote::read_varint(&raw).expect("varint");
                     assert_eq!(prefix, network_byte, "{ticker} {addr} ({src})");
@@ -1139,6 +1184,10 @@ mod tests {
     const XMR_PRIVKEY1: &str = "42nsXK8WbVGTNayQ6Kjw5UdgqbQY5KCCufdxdCgF7NgTfjC69Mna7DJSYyie77hZTQ8H92G2HwgFhgEUYnDzrnLnQdF28r3";
     const ZEPHYR_PRIVKEY1: &str = "ZEPHYR2LvQaFhaTiMGweEG1b39zyyYz7y8idgWcys4Ww8SJTaqQb31r31ubj36zrWh22GNtYZ8ou2cPihcgfXmUTSj6DsNXKg7o2Z";
     const SALVIUM_PRIVKEY1: &str = "SaLvdTkfXMxepPZY3xgauGNmx8EXjN8Hj74xDqyDXzb5Ld9Za7bLhBH3AusnVy7aAh5fkR8P5r1iaSQCCjC7pGq6bRPJCeoZYeH";
+    /// Salvium's Carrot address for the same spend key, printed as `Carrot Address:` by the
+    /// official `salvium-wallet-cli` v1.1.3c (see `forager-wallet`'s `families::carrot`). Its
+    /// prefix 0x180c96 is three varint bytes, one fewer than the legacy `SaLv…` one.
+    const SALVIUM_CARROT_PRIVKEY1: &str = "SC11m8TiQVCGGFJkhhmEF5Eq2V26AanXsRvyEgqz6NmPZokZop2WGqEhB2mQRDm6e6J9769moZ7tzRx8WaAabHQ49fynLPrUEC";
 
     /// Monero **testnet** for the same key (`--coin xmr --testnet`), which detection could not read
     /// until the empty-tag filter came out of [`cryptonote_tags`]. Prefix 53 renders addresses
@@ -1205,7 +1254,7 @@ mod tests {
     /// checksummed region and reject every fork address.
     #[test]
     fn detects_multibyte_prefix_cryptonote_forks() {
-        for addr in [ZEPHYR_PRIVKEY1, SALVIUM_PRIVKEY1] {
+        for addr in [ZEPHYR_PRIVKEY1, SALVIUM_PRIVKEY1, SALVIUM_CARROT_PRIVKEY1] {
             assert_eq!(detect_family(addr), Some(Family::CryptoNote), "{addr}");
             assert_eq!(check(addr, Family::CryptoNote), Verdict::Ok, "{addr}");
         }
@@ -1231,7 +1280,13 @@ mod tests {
     /// but which must keep being caught.
     #[test]
     fn corrupted_cryptonote_address_is_not_a_confident_family() {
-        for good in [XMR_MAINNET, XMR_PRIVKEY1, ZEPHYR_PRIVKEY1, SALVIUM_PRIVKEY1] {
+        for good in [
+            XMR_MAINNET,
+            XMR_PRIVKEY1,
+            ZEPHYR_PRIVKEY1,
+            SALVIUM_PRIVKEY1,
+            SALVIUM_CARROT_PRIVKEY1,
+        ] {
             assert_eq!(detect_family(good), Some(Family::CryptoNote), "{good}");
 
             let mut bytes = good.as_bytes().to_vec();
@@ -1605,6 +1660,39 @@ mod tests {
     /// (`tests/test_address.py`) and `warthog-ts` (`src/tests/account.test.ts`) both assert this
     /// exact string. The derivation side is `forager-wallet`'s `families/warthog.rs`.
     const WARTHOG_CLIENT_LIB: &str = "3661579d61abde5837a8686dc4d65348a2fc61b1fe5f4093";
+
+    /// QRL addresses published as expected outputs by `theQRL/qrllib@2492c607` (`tests/js/test.js`,
+    /// `tests/python/test_xmss.py`) and `theQRL/QRL@0c2b205d` (`tests/core/test_Wallet.py`,
+    /// `src/qrl/main.py`): SHA2-256 and SHAKE128 descriptors, heights 4 to 10.
+    const QRL_ADDRESSES: &[&str] = &[
+        "Q00020096e5c065cf961565169e795803c1e60f521af7a3ea0326b42aa40c0e75390e5d8f4336de",
+        "Q000200baea487e62a96f32a2c427def90f020880d2fb0bff756ff6450186904dcc0c88e9018879",
+        "Q01020095f03f084bcb29b96b0529c17ce92c54c1e8290193a93803812ead95e8e6902506b67897",
+        "Q0103008b0e18dd0bac2c3fdc9a48e10fc466eef899ef074449d12ddf050317b2083527aee74bc3",
+        "Q010400d9f1efe5b272e042dcc8ef690f0e90ca8b0b6edba0d26f81e7aff12a6754b21788169f7f",
+        "Q01050058bb3f8cb66fd90d0347478e5bdf3a475e82cfc5fe5dc276500ca21531e6edaf3d2d0f7e",
+    ];
+
+    /// Every published QRL address is detected, in either hex case, and a one-character
+    /// corruption, a truncation and a bad descriptor are not.
+    #[test]
+    fn detects_qrl() {
+        for a in QRL_ADDRESSES {
+            assert_eq!(detect_family(a), Some(Family::Qrl), "{a}");
+            assert_eq!(check(a, Family::Qrl), Verdict::Ok, "{a}");
+            let upper = format!("Q{}", a[1..].to_ascii_uppercase());
+            assert_eq!(detect_family(&upper), Some(Family::Qrl), "{upper}");
+
+            let mut bytes = a.as_bytes().to_vec();
+            bytes[40] = if bytes[40] == b'0' { b'1' } else { b'0' };
+            let bad = String::from_utf8(bytes).unwrap();
+            assert_ne!(detect_family(&bad), Some(Family::Qrl), "{bad}");
+            assert_ne!(detect_family(&a[..a.len() - 1]), Some(Family::Qrl));
+            // Signature type 3 is not XMSS; the checksum alone would not catch a descriptor that
+            // was re-checksummed, so the descriptor is checked too.
+            assert_ne!(detect_family(&format!("Q3{}", &a[2..])), Some(Family::Qrl));
+        }
+    }
 
     #[test]
     fn detects_warthog() {

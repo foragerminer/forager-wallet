@@ -86,6 +86,10 @@ pub enum Family {
     /// CryptoNote's, but the keys come from a seed and a 26-word phrase no CryptoNote wallet reads,
     /// so it is its own family: a Monero address is not a Zano payout.
     Zano,
+    /// QRL (Quantum Resistant Ledger): `Q` and 78 hex characters encoding `descriptor(3) ‖
+    /// SHA256(descriptor ‖ XMSS root ‖ public seed) ‖ checksum(4)`, where the checksum is the last
+    /// four bytes of SHA-256 over the 35 bytes before it (`theQRL/qrllib` `src/qrl/qrlHelper.h`).
+    Qrl,
 }
 
 /// Zano's normal-address network prefix, `0xc5` (`Zx…`): `CURRENCY_PUBLIC_ADDRESS_BASE58_PREFIX`
@@ -232,6 +236,11 @@ pub enum FamilyParams {
         hrp: &'static str,
         /// bech32m HRP for testnet, or `None` if testnet is not supported.
         hrp_testnet: Option<&'static str>,
+        /// WIF prefix byte the coin's wallet imports the key with on mainnet, or `None` to print
+        /// the key as raw hex only.
+        wif: Option<u8>,
+        /// WIF prefix byte for testnet, or `None` to print the key as raw hex only.
+        wif_testnet: Option<u8>,
     },
     /// Ethereum-family: no per-network parameters at the key level (address is network-agnostic).
     Ethereum,
@@ -242,6 +251,16 @@ pub enum FamilyParams {
         network_byte: u64,
         /// Network prefix for testnet addresses, or `None` if testnet is not supported.
         network_byte_testnet: Option<u64>,
+    },
+    /// Salvium Carrot: a CryptoNote address (same encoding, same family) whose two public keys
+    /// come from the Carrot key hierarchy over the legacy spend secret, not from the Monero one.
+    /// The legacy address of the same secret is still valid on chain under its own prefix, so both
+    /// are recorded: detection accepts either, and the wallet's `--legacy` renders the old one.
+    Carrot {
+        /// Carrot network prefix (varint) for mainnet addresses (`SC1…`).
+        network_byte: u64,
+        /// The legacy CryptoNote prefix of the same chain (`SaLv…`).
+        legacy_network_byte: u64,
     },
     /// Kaspa-family address prefix parameters.
     KaspaAddr {
@@ -306,6 +325,9 @@ pub enum FamilyParams {
     /// Zano has no per-coin parameters: its prefixes are the protocol constants
     /// [`ZANO_ADDRESS_PREFIX`] and [`ZANO_AUDITABLE_ADDRESS_PREFIX`], and only mainnet is modelled.
     Zano,
+    /// QRL has no per-coin parameters: the descriptor inside the address names the hash and the tree
+    /// height, and the address form is the same on every network.
+    Qrl,
 }
 
 impl FamilyParams {
@@ -318,7 +340,7 @@ impl FamilyParams {
             FamilyParams::SegwitV0 { .. } | FamilyParams::Groestlcoin => Family::SegwitV0,
             FamilyParams::Taproot { .. } => Family::Taproot,
             FamilyParams::Ethereum | FamilyParams::Quai => Family::Ethereum,
-            FamilyParams::CryptoNote { .. } => Family::CryptoNote,
+            FamilyParams::CryptoNote { .. } | FamilyParams::Carrot { .. } => Family::CryptoNote,
             FamilyParams::KaspaAddr { .. } => Family::KaspaAddr,
             FamilyParams::Ergo => Family::Ergo,
             FamilyParams::Alephium => Family::Alephium,
@@ -332,6 +354,7 @@ impl FamilyParams {
             FamilyParams::Xelis => Family::Xelis,
             FamilyParams::Tari => Family::Tari,
             FamilyParams::Zano => Family::Zano,
+            FamilyParams::Qrl => Family::Qrl,
         }
     }
 
@@ -418,9 +441,14 @@ pub static COINS: &[CoinSpec] = &[
         ticker: "pearl",
         name: "Pearl",
         hd_slip44: None,
+        // Pearl's wallet (Oyster) imports a key only as a WIF, `importprivkey`, and makes the
+        // BIP86 P2TR address from it. PrivateKeyID 0x80 mainnet, 0xef testnet:
+        // pearl-research-labs/pearl@94aaa613 node/chaincfg/params.go L461 (mainnet).
         params: FamilyParams::Taproot {
             hrp: "prl",
             hrp_testnet: Some("tprl"),
+            wif: Some(0x80),
+            wif_testnet: Some(0xef),
         },
     },
     // ---- SegWit v0 family ----
@@ -471,7 +499,7 @@ pub static COINS: &[CoinSpec] = &[
             p2pkh_version_testnet: Some(&[0x4a]),
         },
     },
-    // QTC (Qubitcoin, qhash): address bytes BYTE-IDENTICAL to Bitcoin, like `scash` below —
+    // QTC (Qubitcoin, qhash): address bytes BYTE-IDENTICAL to Bitcoin —
     //      PUBKEY_ADDRESS=0, SECRET_KEY=128(0x80), bech32_hrp="bc", SegwitHeight=1.
     //      Source: super-quantum/qubitcoin@6c4f95a4c9b8975526fc7cb2eb32c721ab178cde
     //      src/kernel/chainparams.cpp L183 (PUBKEY_ADDRESS), L185 (SECRET_KEY), L189 (bech32_hrp).
@@ -972,13 +1000,18 @@ pub static COINS: &[CoinSpec] = &[
             network_byte_testnet: None,
         },
     },
+    // SAL (Salvium): since the Carrot hard fork (v10, height 334750, src/hardforks/hardforks.cpp
+    //      L62-63) pools pay only Carrot addresses. CARROT_PUBLIC_ADDRESS_BASE58_PREFIX = 0x180c96
+    //      (`SC1`), CRYPTONOTE_PUBLIC_ADDRESS_BASE58_PREFIX = 0x3ef318 (`SaLv`, the legacy form).
+    //      Source: salvium/salvium@40c7a671ad96247335f9789e99e74463e2d4f298
+    //      src/cryptonote_config.h L306 and L309. Testnet not modelled.
     CoinSpec {
         ticker: "sal",
         name: "Salvium",
         hd_slip44: None,
-        params: FamilyParams::CryptoNote {
-            network_byte: 0x3ef318,
-            network_byte_testnet: None,
+        params: FamilyParams::Carrot {
+            network_byte: 0x180c96,
+            legacy_network_byte: 0x3ef318,
         },
     },
     // OPCA (Opacra): a Monero v0.18.5.1 fork (RandomX variant `rx/opca`) that keeps Monero's key
@@ -1210,17 +1243,35 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::Zano,
     },
-    // SCASH ("Satoshi Cash", RandomX): address bytes left BYTE-IDENTICAL to Bitcoin — P2PKH
-    // 0x00, WIF 0x80, bech32 HRP "bc"; testnet 0x6f/"tb". So a SCASH address is indistinguishable
-    // from a BTC one (same encoder, same bytes).  Source: scashnetwork/scash (MIT),
-    // src/kernel/chainparams.cpp (base58Prefixes + bech32_hrp unchanged from Bitcoin).
+    // ---- QRL family ----
+    // QRL (Quantum Resistant Ledger, RandomX merge-mined): an XMSS key, whose address is derived
+    // from a 51-byte extended seed ("hexseed"). Address form: theQRL/qrllib@2492c607
+    // src/qrl/qrlHelper.h L17-37. SLIP-44 238 is registered to QRL, but QRL wallets do not derive
+    // through BIP32, so there is no HD path. XMSS keys are stateful: see `families::qrl`.
+    CoinSpec {
+        ticker: "qrl",
+        name: "QRL",
+        hd_slip44: None,
+        params: FamilyParams::Qrl,
+    },
+    // SCASH ("Satoshi Cash", RandomX): Bitcoin's base58 bytes (P2PKH 0x00, WIF 0x80; testnet
+    //      0x6f / 0xef) with its OWN bech32 HRP "scash" (testnet "tscash"). The witness program is
+    //      the same HASH160 as Bitcoin's for a given key; only the HRP and checksum differ.
+    //      Source: scashnetwork/scash@adf24717a49d8c9c52fa54e1b175641e652f87b5 (MIT, branch
+    //      `scash_master`, the network's default) src/kernel/chainparams.cpp: `CScashMainParams`
+    //      L638 (PUBKEY_ADDRESS), L640 (SECRET_KEY), L644 (bech32_hrp "scash");
+    //      `CScashTestNetParams` L741, L747 (bech32_hrp "tscash"). The same file's `CMainParams`
+    //      (L151, "bc") is Bitcoin's own chain, kept by the fork and NOT Scash's network: an
+    //      earlier revision of this row read that class and minted `bc1q…`, which Scash pools
+    //      refuse. Live corroboration: the Scash web wallet Forlingham/scash_web_wallet_next.js
+    //      (README, donation address) pays `scash1qy48v7frkutlthqq7uqs8lk5fam24tghjdxqtf5`.
     CoinSpec {
         ticker: "scash",
         name: "Scash",
         hd_slip44: None,
         params: FamilyParams::SegwitV0 {
-            hrp: "bc",
-            hrp_testnet: Some("tb"),
+            hrp: "scash",
+            hrp_testnet: Some("tscash"),
             wif: 0x80,
             p2pkh_version: &[0x00],
             p2pkh_version_testnet: Some(&[0x6f]),
@@ -1697,6 +1748,8 @@ pub fn parse_token(token: &str) -> Result<CoinSpec, String> {
         "taproot" => FamilyParams::Taproot {
             hrp: intern(req("hrp")?.to_string()),
             hrp_testnet: None,
+            wif: None,
+            wif_testnet: None,
         },
         // A custom row has no second network to name, so the testnet prefix is the mainnet one.
         // The generator's `--testnet` then mints the same address, which is correct for a token
@@ -2117,7 +2170,7 @@ mod tests {
                 FamilyParams::SegwitV0 { .. } | FamilyParams::Groestlcoin => Family::SegwitV0,
                 FamilyParams::Taproot { .. } => Family::Taproot,
                 FamilyParams::Ethereum | FamilyParams::Quai => Family::Ethereum,
-                FamilyParams::CryptoNote { .. } => Family::CryptoNote,
+                FamilyParams::CryptoNote { .. } | FamilyParams::Carrot { .. } => Family::CryptoNote,
                 FamilyParams::KaspaAddr { .. } => Family::KaspaAddr,
                 FamilyParams::Ergo => Family::Ergo,
                 FamilyParams::Alephium => Family::Alephium,
@@ -2131,6 +2184,7 @@ mod tests {
                 FamilyParams::Xelis => Family::Xelis,
                 FamilyParams::Tari => Family::Tari,
                 FamilyParams::Zano => Family::Zano,
+                FamilyParams::Qrl => Family::Qrl,
             };
             assert_eq!(spec.family(), expected, "{}", spec.ticker);
         }
