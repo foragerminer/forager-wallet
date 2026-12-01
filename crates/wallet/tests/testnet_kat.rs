@@ -247,6 +247,8 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         | coins::FamilyParams::Quai
         // Zano: only the mainnet prefixes are modelled.
         | coins::FamilyParams::Zano
+        // Salvium Carrot: only the mainnet prefixes are modelled.
+        | coins::FamilyParams::Carrot { .. }
         | coins::FamilyParams::Ethereum => false,
     }
 }

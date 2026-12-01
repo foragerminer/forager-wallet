@@ -322,9 +322,13 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // value, which is exactly what lets these rows be decided where Alephium's cannot.
         // Zano mints its normal address, `varint(0xc5) ‖ spend ‖ view ‖ Keccak[..4]`, in the same
         // fixed-width blocks, so the same bracket decides it.
-        coins::FamilyParams::CryptoNote { .. } | coins::FamilyParams::Zano => {
+        // Salvium's Carrot address is the same encoding under its own prefix.
+        coins::FamilyParams::CryptoNote { .. }
+        | coins::FamilyParams::Carrot { .. }
+        | coins::FamilyParams::Zano => {
             let network_byte = match spec.params {
-                coins::FamilyParams::CryptoNote { network_byte, .. } => network_byte,
+                coins::FamilyParams::CryptoNote { network_byte, .. }
+                | coins::FamilyParams::Carrot { network_byte, .. } => network_byte,
                 _ => coins::ZANO_ADDRESS_PREFIX,
             };
             let mut lo = Vec::new();

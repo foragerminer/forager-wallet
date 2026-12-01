@@ -477,6 +477,10 @@ fn cryptonote_prefixes() -> impl Iterator<Item = u64> {
                 network_byte,
                 network_byte_testnet,
             } => [Some(network_byte), network_byte_testnet],
+            FamilyParams::Carrot {
+                network_byte,
+                legacy_network_byte,
+            } => [Some(network_byte), Some(legacy_network_byte)],
             _ => [None, None],
         })
         .flatten()
@@ -993,7 +997,8 @@ mod tests {
                         assert_eq!(detected, Some(Family::P2pkh), "{ticker} {addr}");
                     }
                 }
-                FamilyParams::CryptoNote { network_byte, .. } => {
+                FamilyParams::CryptoNote { network_byte, .. }
+                | FamilyParams::Carrot { network_byte, .. } => {
                     let raw = cryptonote::decode(addr).expect("block base58");
                     let (prefix, _) = cryptonote::read_varint(&raw).expect("varint");
                     assert_eq!(prefix, network_byte, "{ticker} {addr} ({src})");
@@ -1143,6 +1148,10 @@ mod tests {
     const XMR_PRIVKEY1: &str = "42nsXK8WbVGTNayQ6Kjw5UdgqbQY5KCCufdxdCgF7NgTfjC69Mna7DJSYyie77hZTQ8H92G2HwgFhgEUYnDzrnLnQdF28r3";
     const ZEPHYR_PRIVKEY1: &str = "ZEPHYR2LvQaFhaTiMGweEG1b39zyyYz7y8idgWcys4Ww8SJTaqQb31r31ubj36zrWh22GNtYZ8ou2cPihcgfXmUTSj6DsNXKg7o2Z";
     const SALVIUM_PRIVKEY1: &str = "SaLvdTkfXMxepPZY3xgauGNmx8EXjN8Hj74xDqyDXzb5Ld9Za7bLhBH3AusnVy7aAh5fkR8P5r1iaSQCCjC7pGq6bRPJCeoZYeH";
+    /// Salvium's Carrot address for the same spend key, printed as `Carrot Address:` by the
+    /// official `salvium-wallet-cli` v1.1.3c (see `forager-wallet`'s `families::carrot`). Its
+    /// prefix 0x180c96 is three varint bytes, one fewer than the legacy `SaLv…` one.
+    const SALVIUM_CARROT_PRIVKEY1: &str = "SC11m8TiQVCGGFJkhhmEF5Eq2V26AanXsRvyEgqz6NmPZokZop2WGqEhB2mQRDm6e6J9769moZ7tzRx8WaAabHQ49fynLPrUEC";
 
     /// Monero **testnet** for the same key (`--coin xmr --testnet`), which detection could not read
     /// until the empty-tag filter came out of [`cryptonote_tags`]. Prefix 53 renders addresses
@@ -1209,7 +1218,7 @@ mod tests {
     /// checksummed region and reject every fork address.
     #[test]
     fn detects_multibyte_prefix_cryptonote_forks() {
-        for addr in [ZEPHYR_PRIVKEY1, SALVIUM_PRIVKEY1] {
+        for addr in [ZEPHYR_PRIVKEY1, SALVIUM_PRIVKEY1, SALVIUM_CARROT_PRIVKEY1] {
             assert_eq!(detect_family(addr), Some(Family::CryptoNote), "{addr}");
             assert_eq!(check(addr, Family::CryptoNote), Verdict::Ok, "{addr}");
         }
@@ -1235,7 +1244,13 @@ mod tests {
     /// but which must keep being caught.
     #[test]
     fn corrupted_cryptonote_address_is_not_a_confident_family() {
-        for good in [XMR_MAINNET, XMR_PRIVKEY1, ZEPHYR_PRIVKEY1, SALVIUM_PRIVKEY1] {
+        for good in [
+            XMR_MAINNET,
+            XMR_PRIVKEY1,
+            ZEPHYR_PRIVKEY1,
+            SALVIUM_PRIVKEY1,
+            SALVIUM_CARROT_PRIVKEY1,
+        ] {
             assert_eq!(detect_family(good), Some(Family::CryptoNote), "{good}");
 
             let mut bytes = good.as_bytes().to_vec();
