@@ -243,6 +243,16 @@ pub enum FamilyParams {
         /// Network prefix for testnet addresses, or `None` if testnet is not supported.
         network_byte_testnet: Option<u64>,
     },
+    /// Salvium Carrot: a CryptoNote address (same encoding, same family) whose two public keys
+    /// come from the Carrot key hierarchy over the legacy spend secret, not from the Monero one.
+    /// The legacy address of the same secret is still valid on chain under its own prefix, so both
+    /// are recorded: detection accepts either, and the wallet's `--legacy` renders the old one.
+    Carrot {
+        /// Carrot network prefix (varint) for mainnet addresses (`SC1…`).
+        network_byte: u64,
+        /// The legacy CryptoNote prefix of the same chain (`SaLv…`).
+        legacy_network_byte: u64,
+    },
     /// Kaspa-family address prefix parameters.
     KaspaAddr {
         /// CashAddr-style prefix for mainnet (e.g. `"karlsen"`, `"kaspa"`).
@@ -318,7 +328,7 @@ impl FamilyParams {
             FamilyParams::SegwitV0 { .. } | FamilyParams::Groestlcoin => Family::SegwitV0,
             FamilyParams::Taproot { .. } => Family::Taproot,
             FamilyParams::Ethereum | FamilyParams::Quai => Family::Ethereum,
-            FamilyParams::CryptoNote { .. } => Family::CryptoNote,
+            FamilyParams::CryptoNote { .. } | FamilyParams::Carrot { .. } => Family::CryptoNote,
             FamilyParams::KaspaAddr { .. } => Family::KaspaAddr,
             FamilyParams::Ergo => Family::Ergo,
             FamilyParams::Alephium => Family::Alephium,
@@ -972,13 +982,18 @@ pub static COINS: &[CoinSpec] = &[
             network_byte_testnet: None,
         },
     },
+    // SAL (Salvium): since the Carrot hard fork (v10, height 334750, src/hardforks/hardforks.cpp
+    //      L62-63) pools pay only Carrot addresses. CARROT_PUBLIC_ADDRESS_BASE58_PREFIX = 0x180c96
+    //      (`SC1`), CRYPTONOTE_PUBLIC_ADDRESS_BASE58_PREFIX = 0x3ef318 (`SaLv`, the legacy form).
+    //      Source: salvium/salvium@40c7a671ad96247335f9789e99e74463e2d4f298
+    //      src/cryptonote_config.h L306 and L309. Testnet not modelled.
     CoinSpec {
         ticker: "sal",
         name: "Salvium",
         hd_slip44: None,
-        params: FamilyParams::CryptoNote {
-            network_byte: 0x3ef318,
-            network_byte_testnet: None,
+        params: FamilyParams::Carrot {
+            network_byte: 0x180c96,
+            legacy_network_byte: 0x3ef318,
         },
     },
     // OPCA (Opacra): a Monero v0.18.5.1 fork (RandomX variant `rx/opca`) that keeps Monero's key
@@ -2124,7 +2139,7 @@ mod tests {
                 FamilyParams::SegwitV0 { .. } | FamilyParams::Groestlcoin => Family::SegwitV0,
                 FamilyParams::Taproot { .. } => Family::Taproot,
                 FamilyParams::Ethereum | FamilyParams::Quai => Family::Ethereum,
-                FamilyParams::CryptoNote { .. } => Family::CryptoNote,
+                FamilyParams::CryptoNote { .. } | FamilyParams::Carrot { .. } => Family::CryptoNote,
                 FamilyParams::KaspaAddr { .. } => Family::KaspaAddr,
                 FamilyParams::Ergo => Family::Ergo,
                 FamilyParams::Alephium => Family::Alephium,

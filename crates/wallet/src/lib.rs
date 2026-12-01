@@ -736,6 +736,31 @@ pub(crate) fn dispatch(
             };
             return Ok((addr, s, spend_reduced));
         }
+        // Salvium: the Carrot main address by default, the legacy CryptoNote address under
+        // `--legacy`. Both come from the same spend secret, so the restore secret is the same
+        // 25-word phrase either way. The view key printed is the legacy one, which can watch only
+        // the legacy address; Carrot has no single watch key of that shape.
+        coins::FamilyParams::Carrot {
+            network_byte,
+            legacy_network_byte,
+        } => {
+            if net == Network::Testnet {
+                return Err(WalletError::UnsupportedTestnet);
+            }
+            let spend_reduced = curves::ed25519::reduce_scalar_mod_l(priv32);
+            let (legacy_addr, view_secret) =
+                families::cryptonote::address(&spend_reduced, legacy_network_byte);
+            let addr = if legacy {
+                legacy_addr
+            } else {
+                families::carrot::address(&spend_reduced, network_byte)
+            };
+            let s = SecretStd::MoneroMnemonic {
+                words: mnemonic::monero_25(&spend_reduced),
+                view_key_hex: hexbytes::encode(&view_secret),
+            };
+            return Ok((addr, s, spend_reduced));
+        }
     };
 
     Ok((
@@ -2183,37 +2208,73 @@ mod tests {
         }
     }
 
-    /// ZEPH (Zephyr) and SAL (Salvium) are CryptoNote forks differing from Monero only in the network
-    /// prefix, which each project chose so its addresses render with a fixed human tag.
+    /// ZEPH (Zephyr) is a CryptoNote fork differing from Monero only in the network prefix, which
+    /// the project chose so its addresses render with a fixed human tag.
     ///
     /// KAT source: the tag itself. `families::cryptonote`'s
-    /// `multibyte_prefix_renders_fork_address_tag` gates the same two prefixes against those
-    /// documented tags, and the ZEPH prefix is live-verified — an address minted from this row was
-    /// accepted as the login address by `zephyr.herominers.com` on 2026-07-27 (docs/coins.md).
+    /// `multibyte_prefix_renders_fork_address_tag` gates the same prefix against that documented
+    /// tag, and the ZEPH prefix is live-verified — an address minted from this row was accepted as
+    /// the login address by `zephyr.herominers.com` on 2026-07-27 (docs/coins.md).
     ///
-    /// Each row is also compared against the `cryptonote:net=` token for the same prefix, so a row
+    /// The row is also compared against the `cryptonote:net=` token for the same prefix, so it
     /// cannot carry a prefix other than the one asserted here.
     #[test]
-    fn zeph_and_sal_render_documented_prefixes() {
+    fn zeph_renders_documented_prefix() {
         let xmr = address_from_secret("xmr", PRIV1, Network::Mainnet).unwrap();
-        for (ticker, tag, net) in [
-            ("zeph", "ZEPHYR", 0x6241d18c0u64),
-            ("sal", "SaLv", 0x3ef318),
+        let w = address_from_secret("zeph", PRIV1, Network::Mainnet).unwrap();
+        assert!(w.address.starts_with("ZEPHYR"), "{}", w.address);
+        assert_eq!(w.coin, "zeph");
+        let token =
+            address_from_secret("cryptonote:net=26375690432", PRIV1, Network::Mainnet).unwrap();
+        assert_eq!(w.address, token.address);
+        // Truncating the multi-byte prefix to one byte would collide with Monero's own `4…` tag.
+        assert_ne!(w.address, xmr.address);
+        assert!(matches!(w.secret_std, SecretStd::MoneroMnemonic { .. }));
+    }
+
+    /// SAL (Salvium) mints the Carrot main address (`SC1…`) by default and the legacy CryptoNote
+    /// address (`SaLv…`) under `--legacy`, both from one spend secret.
+    ///
+    /// KAT source: the official `salvium-wallet-cli` v1.1.3c, run `--offline
+    /// --generate-from-spend-key` on these public spend keys and reopened; `wallet_info` printed
+    /// both the `CN Address:` and the `Carrot Address:` copied here (see `families::carrot` for the
+    /// binary's provenance). The legacy form is also the `cryptonote:net=0x3ef318` token's.
+    #[test]
+    fn sal_carrot_and_legacy_match_the_official_wallet() {
+        for (spend, carrot, legacy) in [
+            (
+                PRIV1,
+                "SC11m8TiQVCGGFJkhhmEF5Eq2V26AanXsRvyEgqz6NmPZokZop2WGqEhB2mQRDm6e6J9769moZ7tzRx8WaAabHQ49fynLPrUEC",
+                "SaLvdTkfXMxepPZY3xgauGNmx8EXjN8Hj74xDqyDXzb5Ld9Za7bLhBH3AusnVy7aAh5fkR8P5r1iaSQCCjC7pGq6bRPJCeoZYeH",
+            ),
+            (
+                "af6082af29108abda69cc385dfed2102b892a871695367cb22a4b9b6df8b3206",
+                "SC11Y8SKmyz7JXbh6pbfKjbWwcoVE8DPvK9DHEHTx2Hb6tpo1T8n2XXQgUW2i8FJ2BASr4FbGEhK9BMV1Tb1VQfP5KtBfQ2kX3",
+                "SaLvdW7JhWadoHoGRwZva4erYnYtHyFcxempy4E5rQqob8Yx9yjSF3X1syCDe8rEKW8T3dLvespiCcpKpZkf7eRbDCDbZp1rF71",
+            ),
         ] {
-            let w = address_from_secret(ticker, PRIV1, Network::Mainnet).unwrap();
-            assert!(w.address.starts_with(tag), "{ticker}: {}", w.address);
-            assert_eq!(w.coin, ticker);
+            let w = address_from_secret("sal", spend, Network::Mainnet).unwrap();
+            assert_eq!(w.address, carrot);
+            assert_eq!(w.coin, "sal");
+            let l = address_from_secret_kind("sal", spend, Network::Mainnet, true).unwrap();
+            assert_eq!(l.address, legacy);
             let token =
-                address_from_secret(&format!("cryptonote:net={net}"), PRIV1, Network::Mainnet)
+                address_from_secret(&format!("cryptonote:net={}", 0x3ef318), spend, Network::Mainnet)
                     .unwrap();
-            assert_eq!(w.address, token.address, "{ticker}");
-            // Truncating the multi-byte prefix to one byte would collide with Monero's own `4…` tag.
-            assert_ne!(w.address, xmr.address, "{ticker}");
-            assert!(
-                matches!(w.secret_std, SecretStd::MoneroMnemonic { .. }),
-                "{ticker}"
-            );
+            assert_eq!(token.address, legacy);
+            // One secret, one phrase: the legacy and Carrot forms restore from the same words.
+            match (&w.secret_std, &l.secret_std) {
+                (
+                    SecretStd::MoneroMnemonic { words: a, .. },
+                    SecretStd::MoneroMnemonic { words: b, .. },
+                ) => assert_eq!(a, b),
+                _ => panic!("expected MoneroMnemonic"),
+            }
         }
+        assert!(matches!(
+            address_from_secret("sal", PRIV1, Network::Testnet),
+            Err(WalletError::UnsupportedTestnet)
+        ));
     }
 
     /// Neither fork's testnet prefix is source-verified, so `--testnet` must error rather than emit a

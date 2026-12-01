@@ -268,6 +268,17 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("`parano1d --import-wallet-secret` (which replaces that node's wallet.key).");
         println!("The address above is the wallet's address 0, the one it shows first.");
     }
+    if crate::resolve_spec(coin)
+        .is_ok_and(|s| matches!(s.params, crate::coins::FamilyParams::Carrot { .. }))
+        && !legacy
+    {
+        println!();
+        println!("This is the Salvium Carrot address (SC1), the only form pools pay since the");
+        println!("Carrot fork. Restore the 25 words with salvium-wallet-cli");
+        println!("--restore-deterministic-wallet and confirm that `wallet_info` shows this");
+        println!("address as \"Carrot Address\". The view key above is the legacy one: it");
+        println!("watches the SaLv address of the same key (`--legacy`), not this one.");
+    }
 
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Nock) {
         println!();

@@ -105,7 +105,7 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `cfx` | Conflux | Conflux Core Space (CIP-37) | `cfx:aa…` | — |
 | `xmr` | Monero | CryptoNote | `4…` | — |
 | `zeph` | Zephyr | CryptoNote | `ZEPHYR…` | — |
-| `sal` | Salvium | CryptoNote | `SaLv…` | — |
+| `sal` | Salvium | CryptoNote | `SC1…` | — |
 | `opca` | Opacra | CryptoNote | `Pa…` | — |
 | `kas` | Kaspa | Kaspa-family | `kaspa:…` | — |
 | `kls` | Karlsen | Kaspa-family | `karlsen:…` | — |
@@ -130,6 +130,15 @@ These rows need a word of explanation:
   and minted `bc1q…` for `scash`. Scash pools refuse that form. The key is unchanged: re-encode the
   same witness program under `scash`, or run `restore <wif> --coin scash`, to get the `scash1q…`
   address. `--legacy` still gives the `1…` form, which is byte-identical to Bitcoin's.
+- **`sal`** — Salvium pools pay only Carrot addresses (`SC1…`) since the Carrot hard fork at block
+  334,750, so `sal` mints the Carrot main address. `--legacy` prints the pre-fork `SaLv…` address of
+  the same key. Both come from one spend secret, and the 25 words restore both: Carrot keys are
+  derived from the legacy spend secret (`salvium/salvium` `src/carrot_core/account.cpp`,
+  `set_carrot_keys`), so `salvium-wallet-cli --restore-deterministic-wallet` shows the same `SC1…`
+  address in `wallet_info` as `Carrot Address:`. Releases up to and including 0.5.2 printed only the
+  `SaLv…` form; `restore <spend-hex> --coin sal` on the same secret now prints the `SC1…` one. The
+  printed view key is the legacy one: it watches the `SaLv…` address and cannot see Carrot
+  payments. Mainnet only.
 - **`xdag`** — an XDAG address is `base58check(HASH160(pubkey))` with **no** version byte, so
   nothing constrains its leading characters, or even its length: privkey `0000…0001` mints
   `BgGZ9tcN4rm9KBzDn7KprQz87SZ1k5oUs` (33 characters) and `0000…0002` mints

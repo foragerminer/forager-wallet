@@ -41,28 +41,10 @@ fn sqrt_m1(m: &BigUint) -> BigUint {
     BigUint::from(2u32).modpow(&exp, m)
 }
 
-/// Recover the `x` coordinate from `y` and the desired low bit `sign` (RFC 8032 §5.1.3).
+/// Recover the `x` coordinate from a `y` known to be on the curve and the desired low bit `sign`
+/// (RFC 8032 §5.1.3).
 fn recover_x(y: &BigUint, sign: u32, m: &BigUint, d: &BigUint) -> BigUint {
-    let y2 = (y * y) % m;
-    let u = (&y2 + m - 1u32) % m; // y² − 1
-    let v = (d * &y2 + 1u32) % m; // d·y² + 1
-                                  // Candidate root: x = u·v³ · (u·v⁷)^((p−5)/8).
-    let v3 = v.modpow(&BigUint::from(3u32), m);
-    let v7 = v.modpow(&BigUint::from(7u32), m);
-    let exp = (m - 5u32) / 8u32;
-    let mut x = (&u * &v3 % m) * (&u * &v7 % m).modpow(&exp, m) % m;
-    // Verify v·x² == ±u, fixing the off-by-sqrt(-1) branch as needed.
-    let vx2 = (&v * &x % m) * &x % m;
-    if vx2 != u {
-        let neg_u = (m - &u) % m;
-        debug_assert_eq!(vx2, neg_u, "y has no x on the curve");
-        x = (x * sqrt_m1(m)) % m;
-    }
-    // Select the root whose low bit matches `sign`.
-    if (&x % 2u32) != BigUint::from(sign) {
-        x = m - &x;
-    }
-    x
+    recover_x_checked(y, sign, m, d).expect("y has no x on the curve")
 }
 
 /// Base point `B = (x, 4/5)`, x taken with low bit 0 (RFC 8032 §5.1).
@@ -141,6 +123,61 @@ pub(crate) fn scalarmult_base(scalar: &[u8; 32]) -> [u8; 32] {
     let b = base(&m, &d);
     let (x, y) = scalarmult(scalar, &b, &m, &d);
     compress(&x, &y)
+}
+
+/// `a·B + b·Q` for the compressed point `Q`, returned compressed; `None` if `Q`'s `y` is not below
+/// `p` or has no `x` on the curve.
+///
+/// Decompression is RFC 8032 §5.1.3: `y` is the low 255 bits read little-endian, the top bit is
+/// the sign of `x`. Like [`scalarmult_base`], scalars are raw little-endian integers.
+pub(crate) fn scalarmult_base_plus(a: &[u8; 32], b: &[u8; 32], q: &[u8; 32]) -> Option<[u8; 32]> {
+    let m = p();
+    let d = d_param(&m);
+    let mut y_bytes = *q;
+    let sign = u32::from(y_bytes[31] >> 7);
+    y_bytes[31] &= 0x7f;
+    let y = BigUint::from_bytes_le(&y_bytes);
+    if y >= m {
+        return None;
+    }
+    let x = recover_x_checked(&y, sign, &m, &d)?;
+    let ab = scalarmult(a, &base(&m, &d), &m, &d);
+    let bq = scalarmult(b, &(x, y), &m, &d);
+    let (x, y) = add(&ab, &bq, &m, &d);
+    Some(compress(&x, &y))
+}
+
+/// [`recover_x`] for an untrusted `y`: `None` when `y` has no square root branch on the curve, or
+/// when `x = 0` is asked for with sign 1 (RFC 8032 §5.1.3 step 4).
+fn recover_x_checked(y: &BigUint, sign: u32, m: &BigUint, d: &BigUint) -> Option<BigUint> {
+    let y2 = (y * y) % m;
+    let u = (&y2 + m - 1u32) % m;
+    let v = (d * &y2 + 1u32) % m;
+    let x = recover_x_unsigned(&u, &v, m)?;
+    if x.is_zero() && sign == 1 {
+        return None;
+    }
+    Some(if (&x % 2u32) != BigUint::from(sign) {
+        m - &x
+    } else {
+        x
+    })
+}
+
+/// A root `x` of `v·x² = u`, or `None` if there is none.
+fn recover_x_unsigned(u: &BigUint, v: &BigUint, m: &BigUint) -> Option<BigUint> {
+    let v3 = v.modpow(&BigUint::from(3u32), m);
+    let v7 = v.modpow(&BigUint::from(7u32), m);
+    let exp = (m - 5u32) / 8u32;
+    let x = (u * &v3 % m) * (u * &v7 % m).modpow(&exp, m) % m;
+    let vx2 = (v * &x % m) * &x % m;
+    if vx2 == *u {
+        Some(x)
+    } else if vx2 == (m - u) % m {
+        Some((x * sqrt_m1(m)) % m)
+    } else {
+        None
+    }
 }
 
 /// Reduce a 32-byte little-endian integer modulo the group order `l`, returning 32-byte LE.
