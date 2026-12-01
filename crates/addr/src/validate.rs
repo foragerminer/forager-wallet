@@ -114,6 +114,11 @@ pub fn detect_family(addr: &str) -> Option<Family> {
         }
     }
 
+    // 1b'. QRL: `Q` + 78 hex characters, checksum verified. See [`qrl_family`].
+    if qrl_family(a) {
+        return Some(Family::Qrl);
+    }
+
     // 1c. Epic Cash epicbox address: `Base58Check([1, 0] ‖ pubkey(33))` with an optional
     //     `epicbox://` prefix and an optional `@domain[:port]` suffix. See [`epic_epicbox`].
     if epic_epicbox(a) {
@@ -390,6 +395,7 @@ pub fn family_name(f: Family) -> &'static str {
         Family::Xelis => "Xelis (bech32 xel:)",
         Family::Zano => "Zano (Zx / aZx)",
         Family::Tari => "Tari (base58 dual address)",
+        Family::Qrl => "QRL (Q + hex, XMSS)",
     }
 }
 
@@ -774,6 +780,36 @@ fn zano_family(a: &str) -> Option<Family> {
     };
     (shape_ok && crate::hash::keccak256(body)[..CRYPTONOTE_CHECKSUM_LEN] == *checksum)
         .then_some(Family::Zano)
+}
+
+/// Hex characters after the `Q` of a QRL address: 39 bytes.
+const QRL_HEX_LEN: usize = 78;
+
+/// Whether `a` is a QRL address: `Q` then 39 hex-encoded bytes, `descriptor(3) ‖ hash(32) ‖
+/// checksum(4)`, where the checksum is `SHA256(descriptor ‖ hash)[28..32]` and the descriptor names
+/// XMSS, the SHA256_2X address format and a known hash (SHA2-256, SHAKE128 or SHAKE256).
+///
+/// Source: `theQRL/qrllib@2492c607` `src/qrl/qrlHelper.h` L17-37 (`getAddress`,
+/// `addressIsValid`) and `src/qrl/qrlDescriptor.h`. The node strips the `Q` and reads the hex in
+/// either case (`theQRL/QRL` `src/qrl/core/misc/helper.py`, `parse_qaddress`), so either case is
+/// accepted here.
+fn qrl_family(a: &str) -> bool {
+    let Some(hex) = a.strip_prefix('Q') else {
+        return false;
+    };
+    if hex.len() != QRL_HEX_LEN {
+        return false;
+    }
+    let Some(raw) = crate::hexbytes::decode(hex) else {
+        return false;
+    };
+    let (sig_and_hash, format_and_height) = (raw[0], raw[1]);
+    let descriptor_ok = sig_and_hash >> 4 == 0
+        && sig_and_hash & 0x0f <= 2
+        && format_and_height >> 4 == 0
+        && raw[2] == 0;
+    let (body, checksum) = raw.split_at(35);
+    descriptor_ok && Sha256::digest(body)[28..] == *checksum
 }
 
 /// Whether a decoded base58check payload is `version ‖ hash160` for a version prefix the coin table
@@ -1624,6 +1660,39 @@ mod tests {
     /// (`tests/test_address.py`) and `warthog-ts` (`src/tests/account.test.ts`) both assert this
     /// exact string. The derivation side is `forager-wallet`'s `families/warthog.rs`.
     const WARTHOG_CLIENT_LIB: &str = "3661579d61abde5837a8686dc4d65348a2fc61b1fe5f4093";
+
+    /// QRL addresses published as expected outputs by `theQRL/qrllib@2492c607` (`tests/js/test.js`,
+    /// `tests/python/test_xmss.py`) and `theQRL/QRL@0c2b205d` (`tests/core/test_Wallet.py`,
+    /// `src/qrl/main.py`): SHA2-256 and SHAKE128 descriptors, heights 4 to 10.
+    const QRL_ADDRESSES: &[&str] = &[
+        "Q00020096e5c065cf961565169e795803c1e60f521af7a3ea0326b42aa40c0e75390e5d8f4336de",
+        "Q000200baea487e62a96f32a2c427def90f020880d2fb0bff756ff6450186904dcc0c88e9018879",
+        "Q01020095f03f084bcb29b96b0529c17ce92c54c1e8290193a93803812ead95e8e6902506b67897",
+        "Q0103008b0e18dd0bac2c3fdc9a48e10fc466eef899ef074449d12ddf050317b2083527aee74bc3",
+        "Q010400d9f1efe5b272e042dcc8ef690f0e90ca8b0b6edba0d26f81e7aff12a6754b21788169f7f",
+        "Q01050058bb3f8cb66fd90d0347478e5bdf3a475e82cfc5fe5dc276500ca21531e6edaf3d2d0f7e",
+    ];
+
+    /// Every published QRL address is detected, in either hex case, and a one-character
+    /// corruption, a truncation and a bad descriptor are not.
+    #[test]
+    fn detects_qrl() {
+        for a in QRL_ADDRESSES {
+            assert_eq!(detect_family(a), Some(Family::Qrl), "{a}");
+            assert_eq!(check(a, Family::Qrl), Verdict::Ok, "{a}");
+            let upper = format!("Q{}", a[1..].to_ascii_uppercase());
+            assert_eq!(detect_family(&upper), Some(Family::Qrl), "{upper}");
+
+            let mut bytes = a.as_bytes().to_vec();
+            bytes[40] = if bytes[40] == b'0' { b'1' } else { b'0' };
+            let bad = String::from_utf8(bytes).unwrap();
+            assert_ne!(detect_family(&bad), Some(Family::Qrl), "{bad}");
+            assert_ne!(detect_family(&a[..a.len() - 1]), Some(Family::Qrl));
+            // Signature type 3 is not XMSS; the checksum alone would not catch a descriptor that
+            // was re-checksummed, so the descriptor is checked too.
+            assert_ne!(detect_family(&format!("Q3{}", &a[2..])), Some(Family::Qrl));
+        }
+    }
 
     #[test]
     fn detects_warthog() {

@@ -249,6 +249,8 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         | coins::FamilyParams::Zano
         // Salvium Carrot: only the mainnet prefixes are modelled.
         | coins::FamilyParams::Carrot { .. }
+        // QRL: one address form on every network.
+        | coins::FamilyParams::Qrl
         | coins::FamilyParams::Ethereum => false,
     }
 }

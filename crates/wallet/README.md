@@ -71,7 +71,7 @@ The known-answer vectors are in this crate's tests, so you can check the scheme 
 
 The crate depends on `k256`, `bip32`, `zeroize`, `sha2`, `pbkdf2`, `unicode-normalization`,
 `blake2b_simd`, `getrandom`, `num-bigint`, `num-traits`, `ml-dsa`, `qp-poseidon-core`,
-`curve25519-dalek`, `argon2`, `chacha20`, `crc32fast` and `forager-addr`. **None of them can open
+`curve25519-dalek`, `argon2`, `chacha20`, `crc32fast`, `shake` and `forager-addr`. **None of them can open
 a socket.** You can confirm the no-network claim by reading `Cargo.toml`, without reading any code.
 
 BIP-39 (mnemonic ↔ entropy, and phrase → seed) is implemented in this crate rather than delegated,

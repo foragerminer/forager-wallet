@@ -145,6 +145,9 @@ pub enum WalletError {
     BadMnemonic(String),
     /// A Tari secret was not 32 hex characters (the CipherSeed's 16 bytes of entropy).
     BadTariEntropy,
+    /// A QRL secret was not a 102-hex-character extended seed (hexseed) whose descriptor names
+    /// XMSS, a known hash and an even tree height from 2 to 18.
+    BadQrlSeed,
     /// A valid secp256k1 key whose Quai address (carried) is outside the Cyprus1 zone or in the Qi
     /// ledger, so a Cyprus1 Quai pool cannot pay it.
     QuaiOutOfScope(String),
@@ -171,6 +174,10 @@ impl std::fmt::Display for WalletError {
                 "this key's Quai address {a} is not a Cyprus1 Quai-ledger address (it needs first \
                  byte 0x00 and second byte below 0x80), so a Quai pool cannot pay it. Generate a \
                  key with `new --coin quai`, which only prints one that qualifies"
+            ),
+            WalletError::BadQrlSeed => f.write_str(
+                "a QRL secret is the 102-hex-character hexseed (3-byte descriptor, 48-byte seed) \
+                 of an XMSS tree with SHA2-256, SHAKE128 or SHAKE256 and an even height from 2 to 18",
             ),
             WalletError::BadTariEntropy => f.write_str(
                 "a Tari secret is the seed entropy, 32 hex characters (16 bytes); restore the \
@@ -270,6 +277,15 @@ pub fn address_from_secret_kind(
         zeroize::Zeroize::zeroize(&mut seed);
         return Ok(w);
     }
+    // A QRL secret is the 51-byte extended seed (hexseed). The address form is the same on every
+    // network, so `net` changes nothing.
+    if spec.family() == Family::Qrl {
+        let mut seed =
+            families::qrl::parse_extended_seed(secret_hex).ok_or(WalletError::BadQrlSeed)?;
+        let w = qrl_wallet(&spec, &seed);
+        zeroize::Zeroize::zeroize(&mut seed);
+        return w;
+    }
     // A Tari secret is the CipherSeed's 16 bytes of entropy, from which both keys are hashed.
     if spec.family() == Family::Tari {
         if net == Network::Testnet {
@@ -352,6 +368,17 @@ pub fn generate(coin: &str, net: Network) -> Result<Wallet, WalletError> {
             )
         });
         let w = phrase.map(|p| zano_wallet(&spec, &seed, false, Some(p)));
+        zeroize::Zeroize::zeroize(&mut seed);
+        return w;
+    }
+    if spec.family() == Family::Qrl {
+        // 48 bytes of OS entropy under the web wallet's default descriptor (XMSS, SHAKE128,
+        // height 10). qrllib's own `getRandomSeed` passes OS entropy through SHAKE256 first; the
+        // seed's only requirement is that it be uniform, which OS entropy already is.
+        let mut seed = [0u8; families::qrl::EXTENDED_SEED_LEN];
+        seed[..3].copy_from_slice(&families::qrl::DEFAULT_DESCRIPTOR);
+        getrandom::fill(&mut seed[3..]).map_err(|_| WalletError::Entropy)?;
+        let w = qrl_wallet(&spec, &seed);
         zeroize::Zeroize::zeroize(&mut seed);
         return w;
     }
@@ -547,6 +574,27 @@ fn zano_wallet(
 /// Assemble the [`Wallet`] for a Tari seed's entropy. `phrase` is the 24-word CipherSeed it came
 /// from, when there is one; a wallet built from the bare entropy prints the entropy. `privkey` holds
 /// the spend private key (32 little-endian bytes), and `secret_hex` the 32-char hex entropy.
+/// Assemble the [`Wallet`] for a QRL extended seed. The secret is the hexseed, which the official
+/// wallets import (web wallet "Open wallet", `qrl wallet_recover --seed-type hexseed`). `privkey`
+/// holds the first 32 bytes of the seed proper, since XMSS has no single 32-byte private key; it
+/// re-derives nothing on its own.
+fn qrl_wallet(
+    spec: &coins::CoinSpec,
+    seed: &[u8; families::qrl::EXTENDED_SEED_LEN],
+) -> Result<Wallet, WalletError> {
+    let address = families::qrl::address(seed).ok_or(WalletError::BadQrlSeed)?;
+    let secret_hex = hexbytes::encode(seed);
+    let mut privkey = [0u8; 32];
+    privkey.copy_from_slice(&seed[3..35]);
+    Ok(Wallet {
+        coin: spec.ticker,
+        address,
+        privkey,
+        secret_std: SecretStd::RawHex(secret_hex.clone()),
+        secret_hex,
+    })
+}
+
 fn tari_wallet(
     spec: &coins::CoinSpec,
     entropy: &[u8; families::tari::ENTROPY_LEN],
@@ -643,6 +691,9 @@ pub(crate) fn dispatch(
         // Tari: the secret is 16 bytes of seed entropy, not a 32-byte key, so no 32-byte input
         // has a Tari address. `address_from_secret_kind` and `generate` route Tari before here.
         coins::FamilyParams::Tari => return Err(WalletError::BadTariEntropy),
+        // QRL: the secret is a 51-byte extended seed, so no 32-byte input has a QRL address.
+        // `address_from_secret_kind` and `generate` route QRL before here.
+        coins::FamilyParams::Qrl => return Err(WalletError::BadQrlSeed),
         // Zano: the input bytes are the 32-byte seed; `d` is unused. Mainnet only.
         // `address_from_secret_kind` and `generate` route Zano before here; this arm agrees.
         coins::FamilyParams::Zano => match net {
@@ -1952,6 +2003,41 @@ mod tests {
             g.address
         );
         assert_eq!(detect_family(&g.address), Some(Family::Tari));
+    }
+
+    /// QRL through the public seam: `restore` of the QRL node's height-8 wallet vector
+    /// (`theQRL/QRL@0c2b205d` `tests/data/wallet_ver1/wallet.json`, address asserted in
+    /// `tests/core/test_Wallet.py` L33), a fresh wallet's round trip, and the refusals.
+    #[test]
+    fn qrl_through_the_public_seam() {
+        let w = address_from_secret(
+            "qrl",
+            "010400589c3e0bf438bcdc5575c9cb367e9dbb96c7182c9ed5fd6711f832b94d1d5782b345f77d71c1f2f4fa4aa609f040b69f",
+            Network::Mainnet,
+        )
+        .unwrap();
+        assert_eq!(
+            w.address,
+            "Q010400d9f1efe5b272e042dcc8ef690f0e90ca8b0b6edba0d26f81e7aff12a6754b21788169f7f"
+        );
+        assert_eq!(detect_family(&w.address), Some(Family::Qrl));
+
+        let g = generate("qrl", Network::Mainnet).unwrap();
+        assert!(g.address.starts_with("Q010500"), "{}", g.address);
+        assert_eq!(g.secret_hex.len(), 102);
+        assert!(g.secret_hex.starts_with("010500"));
+        assert_eq!(g.secret_std, SecretStd::RawHex(g.secret_hex.clone()));
+        assert_eq!(detect_family(&g.address), Some(Family::Qrl));
+        let again = address_from_secret("qrl", &g.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, g.address);
+
+        for bad in [PRIV1, "010500", "zz"] {
+            assert_eq!(
+                address_from_secret("qrl", bad, Network::Mainnet).err(),
+                Some(WalletError::BadQrlSeed),
+                "{bad}"
+            );
+        }
     }
 
     /// Zano through the public seam: the C++ unit-test phrase and its auditable twin, the generated
