@@ -236,6 +236,11 @@ pub enum FamilyParams {
         hrp: &'static str,
         /// bech32m HRP for testnet, or `None` if testnet is not supported.
         hrp_testnet: Option<&'static str>,
+        /// WIF prefix byte the coin's wallet imports the key with on mainnet, or `None` to print
+        /// the key as raw hex only.
+        wif: Option<u8>,
+        /// WIF prefix byte for testnet, or `None` to print the key as raw hex only.
+        wif_testnet: Option<u8>,
     },
     /// Ethereum-family: no per-network parameters at the key level (address is network-agnostic).
     Ethereum,
@@ -436,9 +441,14 @@ pub static COINS: &[CoinSpec] = &[
         ticker: "pearl",
         name: "Pearl",
         hd_slip44: None,
+        // Pearl's wallet (Oyster) imports a key only as a WIF, `importprivkey`, and makes the
+        // BIP86 P2TR address from it. PrivateKeyID 0x80 mainnet, 0xef testnet:
+        // pearl-research-labs/pearl@94aaa613 node/chaincfg/params.go L461 (mainnet).
         params: FamilyParams::Taproot {
             hrp: "prl",
             hrp_testnet: Some("tprl"),
+            wif: Some(0x80),
+            wif_testnet: Some(0xef),
         },
     },
     // ---- SegWit v0 family ----
@@ -1738,6 +1748,8 @@ pub fn parse_token(token: &str) -> Result<CoinSpec, String> {
         "taproot" => FamilyParams::Taproot {
             hrp: intern(req("hrp")?.to_string()),
             hrp_testnet: None,
+            wif: None,
+            wif_testnet: None,
         },
         // A custom row has no second network to name, so the testnet prefix is the mainnet one.
         // The generator's `--testnet` then mints the same address, which is correct for a token

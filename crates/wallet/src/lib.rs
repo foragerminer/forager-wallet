@@ -643,11 +643,30 @@ pub(crate) fn dispatch(
     // families with their own secret encoding (SegWit/P2PKH → WIF, Ethereum → 0x-hex, CryptoNote →
     // 25-word phrase) return early.
     let address = match spec.params {
-        coins::FamilyParams::Taproot { hrp, hrp_testnet } => {
+        coins::FamilyParams::Taproot {
+            hrp,
+            hrp_testnet,
+            wif,
+            wif_testnet,
+        } => {
             let hrp = pick(net, hrp, hrp_testnet)?;
             let internal = curves::secp256k1::internal_xonly(d);
             let output = curves::secp256k1::taptweak_output(&internal);
-            codec::bech32::encode(hrp, 1, &output)
+            let address = codec::bech32::encode(hrp, 1, &output);
+            // A row that names its wallet's WIF byte prints the key in the form that wallet
+            // imports (Pearl's `importprivkey`); otherwise the shared raw-hex tail below.
+            let wif = match net {
+                Network::Mainnet => wif,
+                Network::Testnet => wif_testnet,
+            };
+            if let Some(byte) = wif {
+                return Ok((
+                    address,
+                    SecretStd::Wif(secret::wif(priv32, byte, true)),
+                    *priv32,
+                ));
+            }
+            address
         }
         coins::FamilyParams::KaspaAddr {
             prefix,
@@ -1004,9 +1023,34 @@ mod tests {
         let w = address_from_secret("pearl", KAT_PRIV, Network::Mainnet).unwrap();
         assert_eq!(w.address, KAT_PRL);
         assert_eq!(w.coin, "pearl");
-        match &w.secret_std {
-            SecretStd::RawHex(s) => assert_eq!(s.len(), 64),
-            _ => panic!("expected SecretStd::RawHex"),
+        assert_eq!(w.secret_hex.len(), 64);
+        assert!(matches!(w.secret_std, SecretStd::Wif(_)));
+    }
+
+    /// Pearl prints its key as the WIF Oyster's `importprivkey` reads: compressed, PrivateKeyID
+    /// 0x80 on mainnet and 0xef on testnet (pearl-research-labs/pearl@94aaa613
+    /// `node/chaincfg/params.go` L461 and the testnet params). Those are Bitcoin's bytes, so for
+    /// privkey=1 the strings are Bitcoin's published privkey=1 WIFs, and `restore` reads them back
+    /// to the same `prl1p…` / `tprl1p…` address.
+    #[test]
+    fn pearl_wif_is_what_oyster_imports() {
+        for (net, expect) in [
+            (
+                Network::Mainnet,
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                Network::Testnet,
+                "cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA",
+            ),
+        ] {
+            let w = address_from_secret("pearl", PRIV1, net).unwrap();
+            match &w.secret_std {
+                SecretStd::Wif(s) => assert_eq!(s, expect, "{net:?}"),
+                _ => panic!("expected SecretStd::Wif"),
+            }
+            let again = address_from_secret("pearl", expect, net).unwrap();
+            assert_eq!(again.address, w.address, "{net:?}");
         }
     }
 
@@ -2395,6 +2439,8 @@ mod tests {
             params: coins::FamilyParams::Taproot {
                 hrp: "test",
                 hrp_testnet: None, // <-- testnet unsupported
+                wif: None,
+                wif_testnet: None,
             },
             hd_slip44: None,
         };

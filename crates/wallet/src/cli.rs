@@ -298,6 +298,13 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("a raw seed into Quantus's own wallet is UNVERIFIED (its mnemonic import");
         println!("cannot produce this seed). Keep the seed and pass only the address to --wallet.");
     }
+    if coin == "pearl" && !testnet {
+        println!();
+        println!("Import the WIF into Pearl's wallet with a running oyster:");
+        println!("  prlctl --wallet importprivkey <WIF> imported true");
+        println!("(the label must be `imported`), or oystercli Security > Import private key.");
+        println!("Confirm that `getaddressesbyaccount imported` lists the address above.");
+    }
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Qrl) {
         println!();
         println!("WARNING: XMSS KEYS ARE STATEFUL. Each signature uses up a one-time key index,");
@@ -805,9 +812,9 @@ mod tests {
     // ---- wallet API: SecretStd variant + address non-empty assertions ----
 
     #[test]
-    fn pearl_secret_is_raw_hex_non_empty_address() {
+    fn pearl_secret_is_a_wif_non_empty_address() {
         let w = crate::generate("pearl", Network::Mainnet).unwrap();
-        assert!(matches!(w.secret_std, SecretStd::RawHex(_)));
+        assert!(matches!(w.secret_std, SecretStd::Wif(_)));
         assert!(!w.address.is_empty());
     }
 

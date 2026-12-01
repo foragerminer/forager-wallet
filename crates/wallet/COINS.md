@@ -126,6 +126,12 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 
 These rows need a word of explanation:
 
+- **`pearl`** — the key prints as a WIF (`K…`/`L…`, Bitcoin's byte `0x80`), the only form Pearl's
+  wallet imports: `prlctl --wallet importprivkey <WIF> imported true` against a running `oyster`,
+  or Security → "Import private key (WIF)" in `oystercli`. The label must be `imported`, and Oyster
+  makes exactly this BIP86 `prl1p…` address from the key. Releases up to and including 0.5.2
+  printed raw hex only; `restore <hex> --coin pearl` still reads it, and a WIF made from it with
+  byte `0x80` and the compression flag imports the same key.
 - **`scash`** — Scash kept Bitcoin's base58 bytes (P2PKH `0x00`, WIF `0x80`) but has its own bech32
   prefix, `scash1q…` (testnet `tscash1q…`). Scash Core's source also carries Bitcoin's own chain
   parameters, with the `bc` prefix, and releases of this tool up to and including 0.5.2 read those
