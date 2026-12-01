@@ -15,7 +15,7 @@ const PRIV1: &str = "00000000000000000000000000000000000000000000000000000000000
 /// themselves, so this cannot drift from what the generator emits.
 #[test]
 fn detects_multibyte_prefix_cryptonote_forks() {
-    for (ticker, tag) in [("zeph", "ZEPHYR"), ("sal", "SaLv")] {
+    for (ticker, tag) in [("zeph", "ZEPHYR"), ("sal", "SC1")] {
         let w = forager_wallet::address_from_secret(ticker, PRIV1, Network::Mainnet).unwrap();
         assert!(w.address.starts_with(tag), "{ticker}: {}", w.address);
         assert_eq!(

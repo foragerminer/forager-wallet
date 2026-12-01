@@ -145,6 +145,9 @@ pub enum WalletError {
     BadMnemonic(String),
     /// A Tari secret was not 32 hex characters (the CipherSeed's 16 bytes of entropy).
     BadTariEntropy,
+    /// A QRL secret was not a 102-hex-character extended seed (hexseed) whose descriptor names
+    /// XMSS, a known hash and an even tree height from 2 to 18.
+    BadQrlSeed,
     /// A valid secp256k1 key whose Quai address (carried) is outside the Cyprus1 zone or in the Qi
     /// ledger, so a Cyprus1 Quai pool cannot pay it.
     QuaiOutOfScope(String),
@@ -171,6 +174,10 @@ impl std::fmt::Display for WalletError {
                 "this key's Quai address {a} is not a Cyprus1 Quai-ledger address (it needs first \
                  byte 0x00 and second byte below 0x80), so a Quai pool cannot pay it. Generate a \
                  key with `new --coin quai`, which only prints one that qualifies"
+            ),
+            WalletError::BadQrlSeed => f.write_str(
+                "a QRL secret is the 102-hex-character hexseed (3-byte descriptor, 48-byte seed) \
+                 of an XMSS tree with SHA2-256, SHAKE128 or SHAKE256 and an even height from 2 to 18",
             ),
             WalletError::BadTariEntropy => f.write_str(
                 "a Tari secret is the seed entropy, 32 hex characters (16 bytes); restore the \
@@ -270,6 +277,15 @@ pub fn address_from_secret_kind(
         zeroize::Zeroize::zeroize(&mut seed);
         return Ok(w);
     }
+    // A QRL secret is the 51-byte extended seed (hexseed). The address form is the same on every
+    // network, so `net` changes nothing.
+    if spec.family() == Family::Qrl {
+        let mut seed =
+            families::qrl::parse_extended_seed(secret_hex).ok_or(WalletError::BadQrlSeed)?;
+        let w = qrl_wallet(&spec, &seed);
+        zeroize::Zeroize::zeroize(&mut seed);
+        return w;
+    }
     // A Tari secret is the CipherSeed's 16 bytes of entropy, from which both keys are hashed.
     if spec.family() == Family::Tari {
         if net == Network::Testnet {
@@ -352,6 +368,17 @@ pub fn generate(coin: &str, net: Network) -> Result<Wallet, WalletError> {
             )
         });
         let w = phrase.map(|p| zano_wallet(&spec, &seed, false, Some(p)));
+        zeroize::Zeroize::zeroize(&mut seed);
+        return w;
+    }
+    if spec.family() == Family::Qrl {
+        // 48 bytes of OS entropy under the web wallet's default descriptor (XMSS, SHAKE128,
+        // height 10). qrllib's own `getRandomSeed` passes OS entropy through SHAKE256 first; the
+        // seed's only requirement is that it be uniform, which OS entropy already is.
+        let mut seed = [0u8; families::qrl::EXTENDED_SEED_LEN];
+        seed[..3].copy_from_slice(&families::qrl::DEFAULT_DESCRIPTOR);
+        getrandom::fill(&mut seed[3..]).map_err(|_| WalletError::Entropy)?;
+        let w = qrl_wallet(&spec, &seed);
         zeroize::Zeroize::zeroize(&mut seed);
         return w;
     }
@@ -547,6 +574,27 @@ fn zano_wallet(
 /// Assemble the [`Wallet`] for a Tari seed's entropy. `phrase` is the 24-word CipherSeed it came
 /// from, when there is one; a wallet built from the bare entropy prints the entropy. `privkey` holds
 /// the spend private key (32 little-endian bytes), and `secret_hex` the 32-char hex entropy.
+/// Assemble the [`Wallet`] for a QRL extended seed. The secret is the hexseed, which the official
+/// wallets import (web wallet "Open wallet", `qrl wallet_recover --seed-type hexseed`). `privkey`
+/// holds the first 32 bytes of the seed proper, since XMSS has no single 32-byte private key; it
+/// re-derives nothing on its own.
+fn qrl_wallet(
+    spec: &coins::CoinSpec,
+    seed: &[u8; families::qrl::EXTENDED_SEED_LEN],
+) -> Result<Wallet, WalletError> {
+    let address = families::qrl::address(seed).ok_or(WalletError::BadQrlSeed)?;
+    let secret_hex = hexbytes::encode(seed);
+    let mut privkey = [0u8; 32];
+    privkey.copy_from_slice(&seed[3..35]);
+    Ok(Wallet {
+        coin: spec.ticker,
+        address,
+        privkey,
+        secret_std: SecretStd::RawHex(secret_hex.clone()),
+        secret_hex,
+    })
+}
+
 fn tari_wallet(
     spec: &coins::CoinSpec,
     entropy: &[u8; families::tari::ENTROPY_LEN],
@@ -595,11 +643,30 @@ pub(crate) fn dispatch(
     // families with their own secret encoding (SegWit/P2PKH → WIF, Ethereum → 0x-hex, CryptoNote →
     // 25-word phrase) return early.
     let address = match spec.params {
-        coins::FamilyParams::Taproot { hrp, hrp_testnet } => {
+        coins::FamilyParams::Taproot {
+            hrp,
+            hrp_testnet,
+            wif,
+            wif_testnet,
+        } => {
             let hrp = pick(net, hrp, hrp_testnet)?;
             let internal = curves::secp256k1::internal_xonly(d);
             let output = curves::secp256k1::taptweak_output(&internal);
-            codec::bech32::encode(hrp, 1, &output)
+            let address = codec::bech32::encode(hrp, 1, &output);
+            // A row that names its wallet's WIF byte prints the key in the form that wallet
+            // imports (Pearl's `importprivkey`); otherwise the shared raw-hex tail below.
+            let wif = match net {
+                Network::Mainnet => wif,
+                Network::Testnet => wif_testnet,
+            };
+            if let Some(byte) = wif {
+                return Ok((
+                    address,
+                    SecretStd::Wif(secret::wif(priv32, byte, true)),
+                    *priv32,
+                ));
+            }
+            address
         }
         coins::FamilyParams::KaspaAddr {
             prefix,
@@ -643,6 +710,9 @@ pub(crate) fn dispatch(
         // Tari: the secret is 16 bytes of seed entropy, not a 32-byte key, so no 32-byte input
         // has a Tari address. `address_from_secret_kind` and `generate` route Tari before here.
         coins::FamilyParams::Tari => return Err(WalletError::BadTariEntropy),
+        // QRL: the secret is a 51-byte extended seed, so no 32-byte input has a QRL address.
+        // `address_from_secret_kind` and `generate` route QRL before here.
+        coins::FamilyParams::Qrl => return Err(WalletError::BadQrlSeed),
         // Zano: the input bytes are the 32-byte seed; `d` is unused. Mainnet only.
         // `address_from_secret_kind` and `generate` route Zano before here; this arm agrees.
         coins::FamilyParams::Zano => match net {
@@ -730,6 +800,31 @@ pub(crate) fn dispatch(
             // The 25-word seed encodes the canonical spend scalar (same value used for the
             // address, so phrase and address agree); the view key is the deterministic Monero
             // hash_to_scalar(spend).  Together they are the full-wallet restore secret.
+            let s = SecretStd::MoneroMnemonic {
+                words: mnemonic::monero_25(&spend_reduced),
+                view_key_hex: hexbytes::encode(&view_secret),
+            };
+            return Ok((addr, s, spend_reduced));
+        }
+        // Salvium: the Carrot main address by default, the legacy CryptoNote address under
+        // `--legacy`. Both come from the same spend secret, so the restore secret is the same
+        // 25-word phrase either way. The view key printed is the legacy one, which can watch only
+        // the legacy address; Carrot has no single watch key of that shape.
+        coins::FamilyParams::Carrot {
+            network_byte,
+            legacy_network_byte,
+        } => {
+            if net == Network::Testnet {
+                return Err(WalletError::UnsupportedTestnet);
+            }
+            let spend_reduced = curves::ed25519::reduce_scalar_mod_l(priv32);
+            let (legacy_addr, view_secret) =
+                families::cryptonote::address(&spend_reduced, legacy_network_byte);
+            let addr = if legacy {
+                legacy_addr
+            } else {
+                families::carrot::address(&spend_reduced, network_byte)
+            };
             let s = SecretStd::MoneroMnemonic {
                 words: mnemonic::monero_25(&spend_reduced),
                 view_key_hex: hexbytes::encode(&view_secret),
@@ -928,9 +1023,34 @@ mod tests {
         let w = address_from_secret("pearl", KAT_PRIV, Network::Mainnet).unwrap();
         assert_eq!(w.address, KAT_PRL);
         assert_eq!(w.coin, "pearl");
-        match &w.secret_std {
-            SecretStd::RawHex(s) => assert_eq!(s.len(), 64),
-            _ => panic!("expected SecretStd::RawHex"),
+        assert_eq!(w.secret_hex.len(), 64);
+        assert!(matches!(w.secret_std, SecretStd::Wif(_)));
+    }
+
+    /// Pearl prints its key as the WIF Oyster's `importprivkey` reads: compressed, PrivateKeyID
+    /// 0x80 on mainnet and 0xef on testnet (pearl-research-labs/pearl@94aaa613
+    /// `node/chaincfg/params.go` L461 and the testnet params). Those are Bitcoin's bytes, so for
+    /// privkey=1 the strings are Bitcoin's published privkey=1 WIFs, and `restore` reads them back
+    /// to the same `prl1p…` / `tprl1p…` address.
+    #[test]
+    fn pearl_wif_is_what_oyster_imports() {
+        for (net, expect) in [
+            (
+                Network::Mainnet,
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                Network::Testnet,
+                "cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA",
+            ),
+        ] {
+            let w = address_from_secret("pearl", PRIV1, net).unwrap();
+            match &w.secret_std {
+                SecretStd::Wif(s) => assert_eq!(s, expect, "{net:?}"),
+                _ => panic!("expected SecretStd::Wif"),
+            }
+            let again = address_from_secret("pearl", expect, net).unwrap();
+            assert_eq!(again.address, w.address, "{net:?}");
         }
     }
 
@@ -943,16 +1063,29 @@ mod tests {
         ));
     }
 
-    /// SCASH — address bytes are byte-identical to Bitcoin (unchanged base58/bech32 params), so
-    /// privkey=1 yields the exact BIP173 Bitcoin vector.  KAT anchored by `btc_segwit_v0_privkey_one`.
-    /// Source: scashnetwork/scash (MIT) src/kernel/chainparams.cpp — Bitcoin prefixes unchanged.
+    /// SCASH — Bitcoin's base58 bytes under its own bech32 HRP "scash"
+    /// (scashnetwork/scash@adf24717 src/kernel/chainparams.cpp L644, `CScashMainParams`).
+    ///
+    /// The expected address is BIP173's privkey=1 witness program
+    /// `751e76e8199196d454941c45d1b3a323f1433bd6` (the program of BIP173's own
+    /// `bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4`) encoded under HRP `scash` by a from-scratch
+    /// transcription of BIP173's Python reference encoder (sipa/bech32 `segwit_addr.py`), which
+    /// reproduces that BIP173 vector under `bc` and decodes the live Scash address
+    /// `scash1qy48v7frkutlthqq7uqs8lk5fam24tghjdxqtf5` (a Scash web wallet's published donation
+    /// address) with a valid checksum.  Legacy P2PKH (version 0x00) stays Bitcoin's.
     #[test]
-    fn scash_matches_bitcoin_bytes() {
+    fn scash_hrp_over_bitcoin_hash160() {
         let w = address_from_secret("scash", PRIV1, Network::Mainnet).unwrap();
-        assert_eq!(w.address, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
-        // Legacy P2PKH (version 0x00) is likewise identical to Bitcoin's.
+        assert_eq!(w.address, "scash1qw508d6qejxtdg4y5r3zarvary0c5xw7kzck46d");
         let l = address_from_secret_kind("scash", PRIV1, Network::Mainnet, true).unwrap();
         assert_eq!(l.address, "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH");
+        // Same WIF as Bitcoin (SECRET_KEY 128, L640): the restore path is unchanged.
+        match w.secret_std {
+            SecretStd::Wif(s) => {
+                assert_eq!(s, "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn");
+            }
+            _ => panic!("expected SecretStd::Wif"),
+        }
     }
 
     /// ALPHA (Unicity) — Bitcoin params except bech32 HRP "alpha".  The witness program (5-bit
@@ -1916,6 +2049,41 @@ mod tests {
         assert_eq!(detect_family(&g.address), Some(Family::Tari));
     }
 
+    /// QRL through the public seam: `restore` of the QRL node's height-8 wallet vector
+    /// (`theQRL/QRL@0c2b205d` `tests/data/wallet_ver1/wallet.json`, address asserted in
+    /// `tests/core/test_Wallet.py` L33), a fresh wallet's round trip, and the refusals.
+    #[test]
+    fn qrl_through_the_public_seam() {
+        let w = address_from_secret(
+            "qrl",
+            "010400589c3e0bf438bcdc5575c9cb367e9dbb96c7182c9ed5fd6711f832b94d1d5782b345f77d71c1f2f4fa4aa609f040b69f",
+            Network::Mainnet,
+        )
+        .unwrap();
+        assert_eq!(
+            w.address,
+            "Q010400d9f1efe5b272e042dcc8ef690f0e90ca8b0b6edba0d26f81e7aff12a6754b21788169f7f"
+        );
+        assert_eq!(detect_family(&w.address), Some(Family::Qrl));
+
+        let g = generate("qrl", Network::Mainnet).unwrap();
+        assert!(g.address.starts_with("Q010500"), "{}", g.address);
+        assert_eq!(g.secret_hex.len(), 102);
+        assert!(g.secret_hex.starts_with("010500"));
+        assert_eq!(g.secret_std, SecretStd::RawHex(g.secret_hex.clone()));
+        assert_eq!(detect_family(&g.address), Some(Family::Qrl));
+        let again = address_from_secret("qrl", &g.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, g.address);
+
+        for bad in [PRIV1, "010500", "zz"] {
+            assert_eq!(
+                address_from_secret("qrl", bad, Network::Mainnet).err(),
+                Some(WalletError::BadQrlSeed),
+                "{bad}"
+            );
+        }
+    }
+
     /// Zano through the public seam: the C++ unit-test phrase and its auditable twin, the generated
     /// phrase vector from its words and from its seed hex, the `zano:` token, a fresh phrase's
     /// round trip, and the refusals (testnet, a corrupted phrase).
@@ -2170,37 +2338,73 @@ mod tests {
         }
     }
 
-    /// ZEPH (Zephyr) and SAL (Salvium) are CryptoNote forks differing from Monero only in the network
-    /// prefix, which each project chose so its addresses render with a fixed human tag.
+    /// ZEPH (Zephyr) is a CryptoNote fork differing from Monero only in the network prefix, which
+    /// the project chose so its addresses render with a fixed human tag.
     ///
     /// KAT source: the tag itself. `families::cryptonote`'s
-    /// `multibyte_prefix_renders_fork_address_tag` gates the same two prefixes against those
-    /// documented tags, and the ZEPH prefix is live-verified — an address minted from this row was
-    /// accepted as the login address by `zephyr.herominers.com` on 2026-07-27 (docs/coins.md).
+    /// `multibyte_prefix_renders_fork_address_tag` gates the same prefix against that documented
+    /// tag, and the ZEPH prefix is live-verified — an address minted from this row was accepted as
+    /// the login address by `zephyr.herominers.com` on 2026-07-27 (docs/coins.md).
     ///
-    /// Each row is also compared against the `cryptonote:net=` token for the same prefix, so a row
+    /// The row is also compared against the `cryptonote:net=` token for the same prefix, so it
     /// cannot carry a prefix other than the one asserted here.
     #[test]
-    fn zeph_and_sal_render_documented_prefixes() {
+    fn zeph_renders_documented_prefix() {
         let xmr = address_from_secret("xmr", PRIV1, Network::Mainnet).unwrap();
-        for (ticker, tag, net) in [
-            ("zeph", "ZEPHYR", 0x6241d18c0u64),
-            ("sal", "SaLv", 0x3ef318),
+        let w = address_from_secret("zeph", PRIV1, Network::Mainnet).unwrap();
+        assert!(w.address.starts_with("ZEPHYR"), "{}", w.address);
+        assert_eq!(w.coin, "zeph");
+        let token =
+            address_from_secret("cryptonote:net=26375690432", PRIV1, Network::Mainnet).unwrap();
+        assert_eq!(w.address, token.address);
+        // Truncating the multi-byte prefix to one byte would collide with Monero's own `4…` tag.
+        assert_ne!(w.address, xmr.address);
+        assert!(matches!(w.secret_std, SecretStd::MoneroMnemonic { .. }));
+    }
+
+    /// SAL (Salvium) mints the Carrot main address (`SC1…`) by default and the legacy CryptoNote
+    /// address (`SaLv…`) under `--legacy`, both from one spend secret.
+    ///
+    /// KAT source: the official `salvium-wallet-cli` v1.1.3c, run `--offline
+    /// --generate-from-spend-key` on these public spend keys and reopened; `wallet_info` printed
+    /// both the `CN Address:` and the `Carrot Address:` copied here (see `families::carrot` for the
+    /// binary's provenance). The legacy form is also the `cryptonote:net=0x3ef318` token's.
+    #[test]
+    fn sal_carrot_and_legacy_match_the_official_wallet() {
+        for (spend, carrot, legacy) in [
+            (
+                PRIV1,
+                "SC11m8TiQVCGGFJkhhmEF5Eq2V26AanXsRvyEgqz6NmPZokZop2WGqEhB2mQRDm6e6J9769moZ7tzRx8WaAabHQ49fynLPrUEC",
+                "SaLvdTkfXMxepPZY3xgauGNmx8EXjN8Hj74xDqyDXzb5Ld9Za7bLhBH3AusnVy7aAh5fkR8P5r1iaSQCCjC7pGq6bRPJCeoZYeH",
+            ),
+            (
+                "af6082af29108abda69cc385dfed2102b892a871695367cb22a4b9b6df8b3206",
+                "SC11Y8SKmyz7JXbh6pbfKjbWwcoVE8DPvK9DHEHTx2Hb6tpo1T8n2XXQgUW2i8FJ2BASr4FbGEhK9BMV1Tb1VQfP5KtBfQ2kX3",
+                "SaLvdW7JhWadoHoGRwZva4erYnYtHyFcxempy4E5rQqob8Yx9yjSF3X1syCDe8rEKW8T3dLvespiCcpKpZkf7eRbDCDbZp1rF71",
+            ),
         ] {
-            let w = address_from_secret(ticker, PRIV1, Network::Mainnet).unwrap();
-            assert!(w.address.starts_with(tag), "{ticker}: {}", w.address);
-            assert_eq!(w.coin, ticker);
+            let w = address_from_secret("sal", spend, Network::Mainnet).unwrap();
+            assert_eq!(w.address, carrot);
+            assert_eq!(w.coin, "sal");
+            let l = address_from_secret_kind("sal", spend, Network::Mainnet, true).unwrap();
+            assert_eq!(l.address, legacy);
             let token =
-                address_from_secret(&format!("cryptonote:net={net}"), PRIV1, Network::Mainnet)
+                address_from_secret(&format!("cryptonote:net={}", 0x3ef318), spend, Network::Mainnet)
                     .unwrap();
-            assert_eq!(w.address, token.address, "{ticker}");
-            // Truncating the multi-byte prefix to one byte would collide with Monero's own `4…` tag.
-            assert_ne!(w.address, xmr.address, "{ticker}");
-            assert!(
-                matches!(w.secret_std, SecretStd::MoneroMnemonic { .. }),
-                "{ticker}"
-            );
+            assert_eq!(token.address, legacy);
+            // One secret, one phrase: the legacy and Carrot forms restore from the same words.
+            match (&w.secret_std, &l.secret_std) {
+                (
+                    SecretStd::MoneroMnemonic { words: a, .. },
+                    SecretStd::MoneroMnemonic { words: b, .. },
+                ) => assert_eq!(a, b),
+                _ => panic!("expected MoneroMnemonic"),
+            }
         }
+        assert!(matches!(
+            address_from_secret("sal", PRIV1, Network::Testnet),
+            Err(WalletError::UnsupportedTestnet)
+        ));
     }
 
     /// Neither fork's testnet prefix is source-verified, so `--testnet` must error rather than emit a
@@ -2235,6 +2439,8 @@ mod tests {
             params: coins::FamilyParams::Taproot {
                 hrp: "test",
                 hrp_testnet: None, // <-- testnet unsupported
+                wif: None,
+                wif_testnet: None,
             },
             hd_slip44: None,
         };

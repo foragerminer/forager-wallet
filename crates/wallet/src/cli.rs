@@ -268,6 +268,17 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("`parano1d --import-wallet-secret` (which replaces that node's wallet.key).");
         println!("The address above is the wallet's address 0, the one it shows first.");
     }
+    if crate::resolve_spec(coin)
+        .is_ok_and(|s| matches!(s.params, crate::coins::FamilyParams::Carrot { .. }))
+        && !legacy
+    {
+        println!();
+        println!("This is the Salvium Carrot address (SC1), the only form pools pay since the");
+        println!("Carrot fork. Restore the 25 words with salvium-wallet-cli");
+        println!("--restore-deterministic-wallet and confirm that `wallet_info` shows this");
+        println!("address as \"Carrot Address\". The view key above is the legacy one: it");
+        println!("watches the SaLv address of the same key (`--legacy`), not this one.");
+    }
 
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Nock) {
         println!();
@@ -286,6 +297,27 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("The address scheme matches a quantus-cli known-answer vector, but importing");
         println!("a raw seed into Quantus's own wallet is UNVERIFIED (its mnemonic import");
         println!("cannot produce this seed). Keep the seed and pass only the address to --wallet.");
+    }
+    if coin == "pearl" && !testnet {
+        println!();
+        println!("Import the WIF into Pearl's wallet with a running oyster:");
+        println!("  prlctl --wallet importprivkey <WIF> imported true");
+        println!("(the label must be `imported`), or oystercli Security > Import private key.");
+        println!("Confirm that `getaddressesbyaccount imported` lists the address above.");
+    }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Qrl) {
+        println!();
+        println!("WARNING: XMSS KEYS ARE STATEFUL. Each signature uses up a one-time key index,");
+        println!("and an index used twice makes the address unsafe. Import this hexseed into ONE");
+        println!("QRL wallet and sign only from it. Never sign from two wallets, or two copies of");
+        println!(
+            "one wallet, that hold the same seed: neither knows which indexes the other used."
+        );
+        println!("This tool never signs. The address has 1,024 signatures (height 10, SHAKE128).");
+        println!();
+        println!("The raw key is the QRL hexseed (descriptor 010500 + 48-byte seed). Open it in");
+        println!("the official web wallet (wallet.theqrl.org, \"Open wallet\", hexseed) or with");
+        println!("`qrl wallet_recover --seed-type hexseed`, and confirm the same Q address there.");
     }
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Tari) {
         println!();
@@ -557,6 +589,7 @@ fn family_label(family: Family) -> &'static str {
         Family::Nock => "Nockchain (base58 v1 payee hash, Tip5; no checksum)",
         Family::Xelis => "Xelis (bech32 xel:, Ristretto255)",
         Family::Tari => "Tari (base58 dual address, CipherSeed)",
+        Family::Qrl => "QRL (Q + hex, XMSS hexseed; stateful key)",
         Family::Zano => "Zano (Zx, 26-word seed phrase)",
     }
 }
@@ -779,9 +812,9 @@ mod tests {
     // ---- wallet API: SecretStd variant + address non-empty assertions ----
 
     #[test]
-    fn pearl_secret_is_raw_hex_non_empty_address() {
+    fn pearl_secret_is_a_wif_non_empty_address() {
         let w = crate::generate("pearl", Network::Mainnet).unwrap();
-        assert!(matches!(w.secret_std, SecretStd::RawHex(_)));
+        assert!(matches!(w.secret_std, SecretStd::Wif(_)));
         assert!(!w.address.is_empty());
     }
 

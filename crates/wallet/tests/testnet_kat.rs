@@ -56,9 +56,13 @@ fn testnet_bech32_rows_differ_from_bitcoin_only_in_hrp_and_checksum() {
             "tltc",
             "tltc1qw508d6qejxtdg4y5r3zarvary0c5xw7klfsuq0",
         ),
-        // SCASH leaves Bitcoin's address parameters byte-identical, testnet included, so its
-        // testnet address is Bitcoin's testnet address — asserted, not assumed.
-        ("scash", "tb", "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"),
+        // SCASH testnet: `CScashTestNetParams` bech32_hrp "tscash" (chainparams.cpp L747).
+        // Recomputed by the BIP173 reference-encoder transcription cited in `lib.rs`.
+        (
+            "scash",
+            "tscash",
+            "tscash1qw508d6qejxtdg4y5r3zarvary0c5xw7kcvlcx4",
+        ),
         (
             "alpha",
             "talpha",
@@ -243,6 +247,10 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         | coins::FamilyParams::Quai
         // Zano: only the mainnet prefixes are modelled.
         | coins::FamilyParams::Zano
+        // Salvium Carrot: only the mainnet prefixes are modelled.
+        | coins::FamilyParams::Carrot { .. }
+        // QRL: one address form on every network.
+        | coins::FamilyParams::Qrl
         | coins::FamilyParams::Ethereum => false,
     }
 }
