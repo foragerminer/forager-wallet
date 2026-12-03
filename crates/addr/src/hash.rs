@@ -182,9 +182,138 @@ pub fn keccak256(data: &[u8]) -> [u8; 32] {
     out
 }
 
+// ---------------------------------------------------------------------------
+// BLAKE-256 (the 14-round SHA-3 finalist, as Decred uses it).
+//
+// Decred hashes with BLAKE-256 everywhere Bitcoin uses SHA-256: the pubkey hash, the WIF
+// checksum and the base58check checksum. The function is the BLAKE specification's
+// BLAKE-256 with an all-zero salt and 14 rounds, not the 10-round BLAKE-256 variant that
+// BLAKE2 replaced.
+//
+// Reference: Aumasson, Henzen, Meier, Phan, "SHA-3 proposal BLAKE", section 2.1
+// (<https://www.aumasson.jp/blake/blake.pdf>). Written from that specification; the tests
+// carry its two published vectors plus Decred's `crypto/blake256` (ISC) vectors.
+// ---------------------------------------------------------------------------
+
+/// BLAKE-256 initial value (the same eight words as SHA-256's).
+const B256_IV: [u32; 8] = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+];
+
+/// BLAKE constants: the first 16 words of the fractional part of pi.
+const B256_C: [u32; 16] = [
+    0x243f6a88, 0x85a308d3, 0x13198a2e, 0x03707344, 0xa4093822, 0x299f31d0, 0x082efa98, 0xec4e6c89,
+    0x452821e6, 0x38d01377, 0xbe5466cf, 0x34e90c6c, 0xc0ac29b7, 0xc97c50dd, 0x3f84d5b5, 0xb5470917,
+];
+
+/// Message word permutations, one row per round, repeated modulo ten.
+const B256_SIGMA: [[usize; 16]; 10] = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+    [11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4],
+    [7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
+    [9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13],
+    [2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
+    [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11],
+    [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+    [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
+    [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
+];
+
+/// Rounds in Decred's BLAKE-256.
+const B256_ROUNDS: usize = 14;
+
+/// Compress one 64-byte block. `counter` is the number of message bits hashed so far, this block
+/// included (zero for a block that carries no message bits).
+fn blake256_compress(h: &mut [u32; 8], block: &[u8], counter: u64) {
+    let mut m = [0u32; 16];
+    for (word, chunk) in m.iter_mut().zip(block.as_chunks::<4>().0) {
+        *word = u32::from_be_bytes(*chunk);
+    }
+    let (t0, t1) = (counter as u32, (counter >> 32) as u32);
+    let mut v = [0u32; 16];
+    v[..8].copy_from_slice(h);
+    // The salt is all zero, so the lower half of the state starts from the constants alone.
+    v[8..12].copy_from_slice(&B256_C[..4]);
+    v[12] = t0 ^ B256_C[4];
+    v[13] = t0 ^ B256_C[5];
+    v[14] = t1 ^ B256_C[6];
+    v[15] = t1 ^ B256_C[7];
+
+    for round in 0..B256_ROUNDS {
+        let s = &B256_SIGMA[round % 10];
+        let mut g = |a: usize, b: usize, c: usize, d: usize, i: usize| {
+            let (x, y) = (s[2 * i], s[2 * i + 1]);
+            v[a] = v[a].wrapping_add(v[b]).wrapping_add(m[x] ^ B256_C[y]);
+            v[d] = (v[d] ^ v[a]).rotate_right(16);
+            v[c] = v[c].wrapping_add(v[d]);
+            v[b] = (v[b] ^ v[c]).rotate_right(12);
+            v[a] = v[a].wrapping_add(v[b]).wrapping_add(m[y] ^ B256_C[x]);
+            v[d] = (v[d] ^ v[a]).rotate_right(8);
+            v[c] = v[c].wrapping_add(v[d]);
+            v[b] = (v[b] ^ v[c]).rotate_right(7);
+        };
+        g(0, 4, 8, 12, 0);
+        g(1, 5, 9, 13, 1);
+        g(2, 6, 10, 14, 2);
+        g(3, 7, 11, 15, 3);
+        g(0, 5, 10, 15, 4);
+        g(1, 6, 11, 12, 5);
+        g(2, 7, 8, 13, 6);
+        g(3, 4, 9, 14, 7);
+    }
+    for i in 0..8 {
+        h[i] ^= v[i] ^ v[i + 8];
+    }
+}
+
+/// BLAKE-256 with 14 rounds and a zero salt: Decred's hash function.
+pub fn blake256(data: &[u8]) -> [u8; 32] {
+    let mut h = B256_IV;
+    let mut bits: u64 = 0;
+    let (blocks, rest) = data.as_chunks::<64>();
+    for block in blocks {
+        bits += 512;
+        blake256_compress(&mut h, block, bits);
+    }
+    bits += (rest.len() as u64) * 8;
+
+    // Padding: a 1 bit, zeros, a final 1 bit (the BLAKE-256 domain bit) and the 64-bit message
+    // length. With 56 or more message bytes left over, the length goes in a second block.
+    let mut tail = [0u8; 128];
+    tail[..rest.len()].copy_from_slice(rest);
+    tail[rest.len()] = 0x80;
+    let total = if rest.len() < 56 { 64 } else { 128 };
+    tail[total - 9] |= 0x01;
+    tail[total - 8..total].copy_from_slice(&bits.to_be_bytes());
+    if rest.is_empty() {
+        // The padding block carries no message bit, so its counter is zero.
+        blake256_compress(&mut h, &tail[..64], 0);
+    } else if total == 64 {
+        blake256_compress(&mut h, &tail[..64], bits);
+    } else {
+        // The first padded block carries message bits; the second carries none, so its counter
+        // is zero.
+        blake256_compress(&mut h, &tail[..64], bits);
+        blake256_compress(&mut h, &tail[64..128], 0);
+    }
+    let mut out = [0u8; 32];
+    for (chunk, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(h) {
+        chunk.copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+/// `BLAKE-256(BLAKE-256(data))`: the checksum hash of Decred's base58check.
+pub fn double_blake256(data: &[u8]) -> [u8; 32] {
+    blake256(&blake256(data))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{blake2b256, double_groestl512, double_sha256, keccak256};
+    use super::{
+        blake256, blake2b256, double_blake256, double_groestl512, double_sha256, keccak256,
+    };
     use crate::hexbytes;
 
     /// The well-known `BLAKE2b-256("")` vector. Its value differs from the first 32 bytes of
@@ -326,5 +455,56 @@ mod tests {
             hexbytes::encode(&keccak256(&counting_bytes(272))),
             "fdf2ec49e749960d3c8521a0219af8d03e30e2b3bf19bd16150ee0eaf133d66e"
         );
+    }
+
+    /// BLAKE-256 (14 rounds) against the vectors in the BLAKE specification and in Decred's
+    /// `crypto/blake256` `hasher_test.go`: the one-block and two-block spec messages, the empty
+    /// message, and the padding edge cases (55, 54 and 127 bytes) that exercise the shared
+    /// padding byte, the two-byte pad and a padding-only final block.
+    #[test]
+    fn blake256_matches_the_spec_and_decred_vectors() {
+        let cases: [(Vec<u8>, &str); 7] = [
+            (
+                vec![0x00],
+                "0ce8d4ef4dd7cd8d62dfded9d4edb0a774ae6a41929a74da23109e8f11139c87",
+            ),
+            (
+                vec![0x00; 72],
+                "d419bad32d504fb7d44d460c42c5593fe544fa4c135dec31e21bd9abdcc22d41",
+            ),
+            (
+                vec![],
+                "716f6e863f744b9ac22c97ec7b76ea5f5908bc5b2f67c61510bfc4751384ea7a",
+            ),
+            (
+                vec![0x03; 127],
+                "9adc25ef2bd7129e6e5d9fb5dc93b91f9b33453b61b5085fbc40b0e44fe69eea",
+            ),
+            (
+                vec![0x01; 55],
+                "b7d949165810b1a2f018c37392c633031bde4d45e453a3d5e62f2ba73fbf9769",
+            ),
+            (
+                vec![0xff; 54],
+                "a4391221d360dfebe984848d8e6cb81802d9a56a1b10c5bcbe0cdb3812efb322",
+            ),
+            (
+                b"abc".to_vec(),
+                "1833a9fa7cf4086bd5fda73da32e5a1d75b4c3f89d5c436369f9d78bb2da5c28",
+            ),
+        ];
+        for (data, want) in cases {
+            assert_eq!(
+                hexbytes::encode(&blake256(&data)),
+                want,
+                "len {}",
+                data.len()
+            );
+        }
+    }
+
+    #[test]
+    fn double_blake256_is_blake256_applied_twice() {
+        assert_eq!(double_blake256(b"abc"), blake256(&blake256(b"abc")));
     }
 }

@@ -251,6 +251,7 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         | coins::FamilyParams::Carrot { .. }
         // QRL: one address form on every network.
         | coins::FamilyParams::Qrl
+        | coins::FamilyParams::Decred
         | coins::FamilyParams::Ethereum => false,
     }
 }

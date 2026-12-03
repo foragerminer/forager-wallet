@@ -31,6 +31,7 @@ Run `forager-wallet list` for the live table — this file documents it, and a t
 | Tari | base58(network) ‖ base58(features) ‖ base58(view key ‖ spend key ‖ DammSum), keys from a 24-word CipherSeed | Ristretto255 |
 | Zano | CryptoNote block-base58 of varint(0xc5) ‖ spend key ‖ view key ‖ Keccak-256[..4]; keys from a 32-byte seed and a 26-word phrase | ed25519 |
 | QRL | `Q` + hex(descriptor ‖ SHA256(descriptor ‖ XMSS root ‖ public seed) ‖ checksum[4]); the root of an XMSS tree from a 51-byte hexseed | none (hash-based, XMSS) |
+| Decred | base58check(0x073f ‖ RIPEMD160(BLAKE256(pubkey))) with a double BLAKE-256 checksum; WIF `Pm…` | secp256k1 |
 
 ## The coin table
 
@@ -123,6 +124,7 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `xtm` | Tari | Tari | `12…` | — |
 | `zano` | Zano | Zano | `Zx…` | — |
 | `qrl` | QRL | QRL | `Q010500…` | — |
+| `dcr` | Decred | Decred | `Ds…` | — |
 
 These rows need a word of explanation:
 
@@ -306,6 +308,23 @@ These rows need a word of explanation:
   and keys (`tests/unit_tests/wallet_seed_test.cpp`), the `zano-utils-js` spend-key-to-address
   vector, and a generated phrase from an independent Python oracle. **Not checked:** a restore in
   the official wallet and a pool payout.
+- **`dcr`** — Decred, mainnet only. The address is `Base58(0x073f ‖ RIPEMD160(BLAKE256(compressed
+  pubkey)) ‖ checksum)`, 35 characters opening `Ds`, where the checksum is the first four bytes of
+  a **double BLAKE-256** (the 14-round SHA-3 finalist, written out in `forager-addr`, not Bitcoin's
+  SHA-256). The printed secret is a WIF opening `Pm`: `0x22de ‖ 0x00 ‖ key ‖ checksum`, where the
+  `0x00` is the ECDSA-secp256k1 signature type and the checksum is a **single** BLAKE-256. `restore`
+  takes the 64-hex key or that WIF. A Bitcoin-style WIF, a testnet one, and a Decred Ed25519 or
+  Schnorr one are refused. `new --hd` is refused with a message: Decred wallets (`dcrwallet`) seed
+  from a 33-word PGP-wordlist seed, not a BIP39 mnemonic, so this tool cannot honestly produce a
+  Decred HD wallet, and the key printed here belongs to no seed. Testnet (`Ts`) is not modelled.
+  Sources, facts and test vectors only, code written clean-room (ISC): `decred/dcrd`
+  `chaincfg/mainnetparams.go` (`PubKeyHashAddrID`, `PrivateKeyID`), `dcrutil/wif.go`,
+  `dcrutil/hash160.go`, `txscript/stdaddr`, `crypto/blake256`, and `decred/base58`
+  `base58check.go`. Known-answer tests: BLAKE-256 against the BLAKE specification and
+  `crypto/blake256` vectors; base58check against `base58check_test.go`; the WIF against
+  `wif_test.go`; the address encoder against `stdaddr/address_test.go`; and key to address
+  end to end against the `Ds` addresses `hdkeychain/example_test.go` prints for a hard-coded `dprv`.
+  **Not checked:** importing a printed WIF into `dcrwallet`, and a live pool payout.
 - **`firo`** — one of the two `(most keys)` rows. Version byte `0x52` puts the 25-byte payload
   astride the base58 boundary between digit 32 (`Z`) and digit 33 (`a`): the interval the payload
   can occupy lies 1.222% below that boundary and 98.778% above it, so 98.8% of keys render `a…` and
@@ -447,8 +466,8 @@ checksums with Bitcoin's SHA256d — right for a Bitcoin-derived chain, wrong fo
 base58check checksum is a double Groestl-512 (`Groestlcoin/groestlcoin`, `src/groestlcoin-hash.cpp`
 and `src/hash.h`). That substitution sits *inside* base58check, below the address layer, so the WIF
 comes out as wrong as the address and no `ver=` repairs either. Use the `grs` row instead. Decred is not expressible at all: it
-hashes with BLAKE-256 and its address version is two bytes where `ver=` takes one (`decred/dcrd`,
-`dcrutil/hash160.go`, `chaincfg/chainhash/hashfuncs.go`, `chaincfg/mainnetparams.go`). The `segwit:`
+hashes with BLAKE-256 and its address version is two bytes where `ver=` takes one, so it has its
+own family: use `--coin dcr` or `decred:`. The `segwit:`
 token's `--legacy` form and its WIF inherit the same assumption.
 
 ### Grammar
@@ -474,6 +493,7 @@ token's `--legacy` form and its WIF inherit the same assumption.
 --coin groestlcoin:
 --coin quai:
 --coin zano:
+--coin decred:
 ```
 
 Integers are decimal or `0x`-prefixed hex. An unrecognised parameter is rejected rather than

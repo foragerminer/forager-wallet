@@ -45,3 +45,12 @@ Version 2.0. The reference repository ships no NOTICE file and no copyright line
 Goldilocks and extension-field arithmetic, the circulant MDS product and the HMAC-SHA512 are
 Forager's own. The test vectors under crates/wallet/src/nock/kat/ are the Hoon test vectors of that
 repository, hoon/tests/crypto/mod/tip5.hoon and cheetah.hoon, transcribed mechanically.
+
+crates/addr/src/hash.rs (BLAKE-256), crates/wallet/src/families/decred.rs and the Decred
+known-answer tests use facts and test vectors from Decred, https://github.com/decred/dcrd and
+https://github.com/decred/base58, licensed under the ISC licence. The code is written from the
+BLAKE specification and from those projects' published constants and vectors, not copied.
+Copyright (c) 2013-2016 The btcsuite developers, Copyright (c) 2015-2025 The Decred developers.
+Permission to use, copy, modify, and distribute this software for any purpose with or without fee
+is hereby granted, provided that the above copyright notice and this permission notice appear in
+all copies.
