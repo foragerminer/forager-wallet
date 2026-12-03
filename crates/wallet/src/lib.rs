@@ -304,6 +304,10 @@ pub fn address_from_secret_kind(
         hexbytes::decode_n::<32>(s)
             .or_else(|| families::groestlcoin::from_wif(s))
             .ok_or(WalletError::BadPrivKeyHex)?
+    } else if spec.family() == Family::Decred {
+        // A Decred WIF has its own two-byte prefix, a signature-type byte and a BLAKE-256
+        // checksum, so the generic WIF reader cannot take it.
+        parse_decred_secret(secret_hex)?
     } else {
         parse_secret(secret_hex)?
     };
@@ -719,6 +723,19 @@ pub(crate) fn dispatch(
             Network::Mainnet => families::zano::address(priv32, false),
             Network::Testnet => return Err(WalletError::UnsupportedTestnet),
         },
+        // Decred: mainnet only, and the secret is its own two-byte-prefixed WIF, so the arm returns
+        // early like the P2PKH one. A testnet request is refused rather than faked: the `Ts` form
+        // is not modelled.
+        coins::FamilyParams::Decred => {
+            if net == Network::Testnet {
+                return Err(WalletError::UnsupportedTestnet);
+            }
+            return Ok((
+                families::decred::address(d),
+                SecretStd::Wif(families::decred::wif(priv32)),
+                *priv32,
+            ));
+        }
 
         coins::FamilyParams::SegwitV0 {
             hrp,
@@ -873,6 +890,15 @@ pub fn parse_secret(input: &str) -> Result<[u8; 32], WalletError> {
         return Ok(k);
     }
     secret::from_wif(s).ok_or(WalletError::BadPrivKeyHex)
+}
+
+/// Parse a Decred private key given as 64-char hex or as a mainnet ECDSA secp256k1 Decred WIF.
+fn parse_decred_secret(input: &str) -> Result<[u8; 32], WalletError> {
+    let s = input.trim();
+    if let Some(k) = hexbytes::decode_n::<32>(s) {
+        return Ok(k);
+    }
+    families::decred::from_wif(s).ok_or(WalletError::BadPrivKeyHex)
 }
 
 /// Generate a fresh Pearl payout wallet (back-compat wrapper; prefer `generate("pearl", net)`).
@@ -2503,6 +2529,57 @@ mod tests {
         // Attempt to dispatch with Network::Testnet should error with UnsupportedTestnet.
         let result = dispatch(&test_spec, &d, &priv32, Network::Testnet, false);
         assert_eq!(result, Err(WalletError::UnsupportedTestnet));
+    }
+
+    /// Decred through the public seam. The key and WIF are `priv1` and its mainnet ECDSA WIF from
+    /// `decred/dcrd` `dcrutil/wif_test.go`. The address is this tool's output for that key; the
+    /// derivation behind it is pinned to dcrd's published addresses in `families::decred::tests`.
+    #[test]
+    fn decred_key_wif_and_address_through_the_public_seam() {
+        const SK: &str = "0c28fca386c7a227600b2fe50b7cae11ec86d3bf1fbe471be89827e19d72aa1d";
+        const WIF: &str = "PmQdMn8xafwaQouk8ngs1CccRCB1ZmsqQxBaxNR4vhQi5a5QB5716";
+        let from_hex = address_from_secret("dcr", SK, Network::Mainnet).unwrap();
+        assert_eq!(from_hex.address, "DsoJs2JhHNbY8pHT5SNK7ftaWnKMiZDJ9o4");
+        assert_eq!(from_hex.secret_std, SecretStd::Wif(WIF.to_string()));
+        assert_eq!(detect_family(&from_hex.address), Some(Family::Decred));
+        assert_eq!(check(&from_hex.address, Family::Decred), Verdict::Ok);
+
+        // The printed WIF restores the same wallet, and a Bitcoin WIF does not.
+        let from_wif = address_from_secret("dcr", WIF, Network::Mainnet).unwrap();
+        assert_eq!(from_wif.address, from_hex.address);
+        assert_eq!(
+            address_from_secret(
+                "dcr",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+                Network::Mainnet
+            )
+            .err(),
+            Some(WalletError::BadPrivKeyHex)
+        );
+        // Testnet is not modelled and is refused rather than faked.
+        assert_eq!(
+            address_from_secret("dcr", SK, Network::Testnet).err(),
+            Some(WalletError::UnsupportedTestnet)
+        );
+        // A zero or out-of-range scalar is not a key.
+        assert_eq!(
+            address_from_secret("dcr", &"0".repeat(64), Network::Mainnet).err(),
+            Some(WalletError::PrivKeyOutOfRange)
+        );
+    }
+
+    #[test]
+    fn decred_generate_round_trips() {
+        let w = generate("dcr", Network::Mainnet).unwrap();
+        assert!(w.address.starts_with("Ds"), "{}", w.address);
+        assert_eq!(w.address.len(), 35, "{}", w.address);
+        let SecretStd::Wif(wif) = &w.secret_std else {
+            panic!("a minted Decred wallet carries a WIF")
+        };
+        assert!(wif.starts_with("Pm"), "{wif}");
+        let again = address_from_secret("dcr", wif, Network::Mainnet).unwrap();
+        assert_eq!(again.address, w.address);
+        assert_eq!(detect_family(&w.address), Some(Family::Decred));
     }
 
     /// XMR canonicity: a spend key that is non-canonical for ed25519 (> l) must be

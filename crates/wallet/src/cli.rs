@@ -261,6 +261,15 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("Mimblewimble slates exchanged through epicbox, so receiving needs software");
         println!("that holds this key and speaks epicbox. Confirm with the pool before mining.");
     }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Decred) {
+        println!();
+        println!("The WIF (Pm...) imports into a Decred wallet as a single key, for example with");
+        println!(
+            "`dcrctl importprivkey`. A Decred wallet seeds from a 33-word list, not BIP39, so this"
+        );
+        println!("key is not part of any seed. Before mining to the address, import the WIF into");
+        println!("a Decred wallet and confirm that it shows the same Ds address.");
+    }
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Noid) {
         println!();
         println!("The raw key is the Parano1d wallet MASTER secret. The official wallet");
@@ -424,6 +433,11 @@ fn cmd_new_hd(args: &[String]) -> Result<(), CliError> {
         let sym = parse_coin(args)
             .ok_or_else(|| err(format!("{usage}\n  HD coins: {}", hd_coin_list())))?;
         let coin = crate::hd::lookup(&sym).ok_or_else(|| {
+            if crate::resolve_spec(&sym).map(|s| s.family()) == Ok(Family::Decred) {
+                return err(
+                    "Decred wallets use a 33-word seed, not a BIP39 mnemonic, so this tool does not produce a Decred HD wallet. Use `new --coin dcr` for a single key (WIF).",
+                );
+            }
             err(format!(
                 "coin '{sym}' does not support HD (BIP44) keygen. HD coins: {}",
                 hd_coin_list()
@@ -591,6 +605,7 @@ fn family_label(family: Family) -> &'static str {
         Family::Tari => "Tari (base58 dual address, CipherSeed)",
         Family::Qrl => "QRL (Q + hex, XMSS hexseed; stateful key)",
         Family::Zano => "Zano (Zx, 26-word seed phrase)",
+        Family::Decred => "Decred (Base58Check, BLAKE-256, two-byte version)",
     }
 }
 
@@ -677,6 +692,19 @@ mod tests {
         .is_err());
         // Nockchain is not an HD coin.
         assert!(run(&argv(&["new", "--hd", "--coin", "nock"])).is_err());
+    }
+
+    #[test]
+    fn new_and_restore_decred() {
+        assert!(run(&argv(&["new", "--coin", "dcr"])).is_ok());
+        let sk = "0c28fca386c7a227600b2fe50b7cae11ec86d3bf1fbe471be89827e19d72aa1d";
+        let wif = "PmQdMn8xafwaQouk8ngs1CccRCB1ZmsqQxBaxNR4vhQi5a5QB5716";
+        assert!(run(&argv(&["restore", sk, "--coin", "dcr"])).is_ok());
+        assert!(run(&argv(&["restore", wif, "--coin", "dcr"])).is_ok());
+        assert!(run(&argv(&["restore", "not-hex", "--coin", "dcr"])).is_err());
+        // Mainnet only, and a Decred seed is not BIP39, so neither testnet nor HD is available.
+        assert!(run(&argv(&["new", "--coin", "dcr", "--testnet"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "dcr"])).is_err());
     }
 
     #[test]

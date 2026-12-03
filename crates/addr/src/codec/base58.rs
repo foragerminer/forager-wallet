@@ -47,7 +47,8 @@ pub fn encode(input: &[u8]) -> String {
 /// though, not a property of base58check: Groestlcoin patched this very step to double Groestl-512
 /// (`Groestlcoin/groestlcoin` `src/base58.cpp` → `XCoin::HashForAddress`), which
 /// [`encode_check_groestl`] implements for the `grs` row, and Decred's base58check is
-/// double-BLAKE-256 (`decred/base58` `base58check.go`), which nothing here mints. See
+/// double-BLAKE-256 (`decred/base58` `base58check.go`), which [`encode_check_blake256`] implements
+/// for the `dcr` row. See
 /// [`crate::coins::FamilyParams`] for the citations and the warning the CLI prints.
 pub fn encode_check(payload: &[u8]) -> String {
     let mut v = payload.to_vec();
@@ -77,6 +78,27 @@ pub fn verify_check_groestl(raw: &[u8]) -> Option<&[u8]> {
 /// [`decode_check`] under Groestlcoin's checksum.
 pub fn decode_check_groestl(s: &str) -> Option<Vec<u8>> {
     Some(verify_check_groestl(&decode(s)?)?.to_vec())
+}
+
+/// Base58**check** as Decred writes it: `BASE58(payload ‖ BLAKE256(BLAKE256(payload))[..4])`.
+///
+/// The structure is [`encode_check`]'s, with BLAKE-256 in place of SHA-256 (`decred/base58`
+/// `base58check.go`, `CheckEncode`). `payload` already carries Decred's two version bytes.
+pub fn encode_check_blake256(payload: &[u8]) -> String {
+    let mut v = payload.to_vec();
+    v.extend_from_slice(&crate::hash::double_blake256(payload)[..4]);
+    encode(&v)
+}
+
+/// The Decred half of [`verify_check`]: verify the trailing four bytes as the start of a
+/// double BLAKE-256 of everything before them, and return that payload (two version bytes
+/// included). `None` if the input is too short or the checksum does not match.
+pub fn verify_check_blake256(raw: &[u8]) -> Option<&[u8]> {
+    if raw.len() < 5 {
+        return None;
+    }
+    let (payload, checksum) = raw.split_at(raw.len() - 4);
+    (crate::hash::double_blake256(payload)[..4] == *checksum).then_some(payload)
 }
 
 /// Decode a base58 string to bytes (no checksum). `None` on any non-alphabet character, or on an
@@ -164,6 +186,30 @@ mod tests {
         assert_eq!(got_payload, payload);
         assert_eq!(checksum, &crate::hash::double_sha256(payload)[..4]);
         assert_eq!(verify_check(&raw), Some(payload));
+    }
+
+    /// Vectors from `decred/base58` `base58check_test.go` (ISC): a two-byte version and a double
+    /// BLAKE-256 checksum.
+    #[test]
+    fn blake256_base58check_matches_the_decred_vectors() {
+        use super::{encode_check_blake256, verify_check_blake256};
+        for (version, data, want) in [
+            ([20u8, 0u8], "", "Axk2WA6L"),
+            ([20, 0], "abc", "FmT72s9HXyp6"),
+            (
+                [20, 0],
+                "abcdefghijklmnopqrstuvwxyz",
+                "2M5VSfthNqvveeGWTcKRgY4Rm258o4ZDKBZGkAQ799jp",
+            ),
+        ] {
+            let mut payload = version.to_vec();
+            payload.extend_from_slice(data.as_bytes());
+            assert_eq!(encode_check_blake256(&payload), want);
+            let raw = super::decode(want).unwrap();
+            assert_eq!(verify_check_blake256(&raw), Some(payload.as_slice()));
+            // The SHA-256 checksum must not accept it.
+            assert_eq!(super::verify_check(&raw), None);
+        }
     }
 
     #[test]

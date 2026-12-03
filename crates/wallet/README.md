@@ -10,6 +10,7 @@ forager-wallet new --hd --all --purpose taproot           # every HD coin at m/8
 forager-wallet restore <secret-or-wif> --coin btc         # re-derive from a key you hold
 forager-wallet restore --mnemonic "<12–24 words>" --coin btc
 forager-wallet new --coin nock                            # Nockchain: 24-word phrase + v1 address
+forager-wallet new --coin dcr                             # Decred: Ds… address + Pm… WIF (no --hd)
 ```
 
 `--hd` derives from a BIP39 mnemonic. A phrase this tool **mints** is always 24 words (256-bit
