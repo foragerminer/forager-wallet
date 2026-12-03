@@ -90,6 +90,11 @@ pub enum Family {
     /// SHA256(descriptor ‖ XMSS root ‖ public seed) ‖ checksum(4)`, where the checksum is the last
     /// four bytes of SHA-256 over the 35 bytes before it (`theQRL/qrllib` `src/qrl/qrlHelper.h`).
     Qrl,
+    /// Decred (DCR): `Base58([0x07, 0x3f] ‖ RIPEMD160(BLAKE256(compressed_pubkey)) ‖
+    /// BLAKE256(BLAKE256(..))[..4])`, a 26-byte string beginning `Ds`. The hash is BLAKE-256 (14
+    /// rounds), the version is two bytes, and only the mainnet ECDSA-secp256k1 pay-to-pubkey-hash
+    /// form is modelled.
+    Decred,
 }
 
 /// Zano's normal-address network prefix, `0xc5` (`Zx…`): `CURRENCY_PUBLIC_ADDRESS_BASE58_PREFIX`
@@ -156,6 +161,17 @@ pub const TARI_NETWORK_MAINNET: u8 = 0x00;
 /// `src/cli/address_format.rs`. 189 is above 63, so SS58 spells it as two prefix bytes.
 pub const QUANTUS_SS58_PREFIX: u16 = 189;
 
+/// Version bytes of a mainnet Decred pay-to-pubkey-hash (ECDSA secp256k1) address, which spell
+/// `Ds`. Source: `decred/dcrd` `chaincfg/mainnetparams.go`, `PubKeyHashAddrID`.
+pub const DECRED_P2PKH_VERSION: [u8; 2] = [0x07, 0x3f];
+
+/// Version bytes of a mainnet Decred WIF, which spell `Pm`: `PrivateKeyID` in `decred/dcrd`
+/// `chaincfg/mainnetparams.go`.
+pub const DECRED_WIF_VERSION: [u8; 2] = [0x22, 0xde];
+
+/// The signature-type byte of an ECDSA secp256k1 key in a Decred WIF (`dcrec.STEcdsaSecp256k1`).
+pub const DECRED_WIF_SIG_ECDSA: u8 = 0;
+
 /// Human-readable part of a Parano1d (NOID) address. The reference node has exactly one, and uses it
 /// on every network: `ignotusnemo/parano1d@52938433` `noid_poseidon2b/src/primitives.rs`
 /// `ADDRESS_HRP`.
@@ -198,12 +214,12 @@ pub enum FamilyParams {
     ///     `dcrutil/hash160.go` over `chaincfg/chainhash/hashfuncs.go`'s `HashB`), and the
     ///     checksum is double-BLAKE-256 over a *two*-byte version (`decred/base58`
     ///     `base58check.go`, `CheckEncode(input []byte, version [2]byte)`; mainnet
-    ///     `PubKeyHashAddrID` is `0x07,0x3f` → `Ds…`).  Decred is out of reach twice over: this
-    ///     `version` field is a slice and could hold two bytes, but [`parse_token`]'s `ver=` reads
-    ///     a single byte, so no token can even name it.
+    ///     `PubKeyHashAddrID` is `0x07,0x3f` → `Ds…`).  Decred has its own
+    ///     family, [`FamilyParams::Decred`], because this one cannot express it.
     ///
     /// Neither can be expressed by a `P2pkh` row. Groestlcoin has its own variant,
-    /// [`FamilyParams::Groestlcoin`], and its own `grs` row; Decred is not supported. The defence
+    /// [`FamilyParams::Groestlcoin`], and its own `grs` row; Decred has its own family,
+    /// [`FamilyParams::Decred`]. The defence
     /// for the runtime escape hatch is the [`TokenSyntax::caveat`] on the `p2pkh` grammar row,
     /// which the CLI prints and which points a Groestlcoin user at `grs`.
     P2pkh {
@@ -328,6 +344,9 @@ pub enum FamilyParams {
     /// QRL has no per-coin parameters: the descriptor inside the address names the hash and the tree
     /// height, and the address form is the same on every network.
     Qrl,
+    /// Decred has no per-coin parameters: the version bytes are the protocol constant
+    /// `[0x07, 0x3f]`, and only mainnet is supported.
+    Decred,
 }
 
 impl FamilyParams {
@@ -355,6 +374,7 @@ impl FamilyParams {
             FamilyParams::Tari => Family::Tari,
             FamilyParams::Zano => Family::Zano,
             FamilyParams::Qrl => Family::Qrl,
+            FamilyParams::Decred => Family::Decred,
         }
     }
 
@@ -1204,6 +1224,19 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::Nock,
     },
+    // ---- Decred family ----
+    // Decred (DCR): address = Base58([0x07, 0x3f] ‖ RIPEMD160(BLAKE256(compressed pubkey)) ‖
+    // BLAKE256(BLAKE256(..))[..4]), 35 characters starting `Ds`. WIF = Base58([0x22, 0xde] ‖ 0x00 ‖
+    // key ‖ BLAKE256(..)[..4]) starting `Pm`. Source: decred/dcrd (ISC) chaincfg/mainnetparams.go,
+    // dcrutil/wif.go, dcrutil/hash160.go, txscript/stdaddr, crypto/blake256; decred/base58
+    // base58check.go. SLIP-44 coin type 42, but Decred wallets seed from a 33-word PGP list, so
+    // there is no `--hd` row.
+    CoinSpec {
+        ticker: "dcr",
+        name: "Decred",
+        hd_slip44: None,
+        params: FamilyParams::Decred,
+    },
     // ---- Xelis family ----
     // Xelis (XEL): address = bech32 (classic constant) with `:` as the separator, HRP "xel"
     // (testnet "xet"), over `compressed_ristretto(s^-1 * H) ‖ 0x00`. The private key is a
@@ -1652,6 +1685,17 @@ pub static TOKEN_GRAMMAR: &[TokenSyntax] = &[
         example: "groestlcoin:",
         caveat: None,
     },
+    TokenSyntax {
+        family: "decred",
+        keys: &[],
+        flags: &[],
+        syntax: "decred:",
+        example: "decred:",
+        caveat: Some(
+            "Mainnet only, and the `Ds` pay-to-pubkey-hash form. Decred wallets seed from a 33-word\n\
+             list, not BIP39, so this raw key cannot be restored from a Decred wallet seed.",
+        ),
+    },
 ];
 
 /// The [`TokenSyntax::caveat`] for a runtime coin token's family, or `None` if it has none.
@@ -1787,6 +1831,7 @@ pub fn parse_token(token: &str) -> Result<CoinSpec, String> {
         "groestlcoin" => FamilyParams::Groestlcoin,
         "quai" => FamilyParams::Quai,
         "zano" => FamilyParams::Zano,
+        "decred" => FamilyParams::Decred,
         // Unreachable while `TOKEN_GRAMMAR` and this match list the same families — the lookup above
         // already rejected any name the grammar does not carry.  Report it instead of panicking, so a
         // grammar row added without an arm here degrades to a clear message; the
@@ -2185,6 +2230,7 @@ mod tests {
                 FamilyParams::Tari => Family::Tari,
                 FamilyParams::Zano => Family::Zano,
                 FamilyParams::Qrl => Family::Qrl,
+                FamilyParams::Decred => Family::Decred,
             };
             assert_eq!(spec.family(), expected, "{}", spec.ticker);
         }

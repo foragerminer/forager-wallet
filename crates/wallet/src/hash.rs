@@ -22,6 +22,16 @@ pub(crate) fn hash160(data: &[u8]) -> [u8; 20] {
     crate::ripemd160::ripemd160(&Sha256::digest(data))
 }
 
+/// Decred's `Hash160`: `RIPEMD160(BLAKE256(data))` (`decred/dcrd` `dcrutil/hash160.go`).
+pub(crate) fn decred_hash160(data: &[u8]) -> [u8; 20] {
+    crate::ripemd160::ripemd160(&forager_addr::hash::blake256(data))
+}
+
+/// Single BLAKE-256, the WIF checksum hash of Decred.
+pub(crate) fn blake256(data: &[u8]) -> [u8; 32] {
+    forager_addr::hash::blake256(data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::hash160;

@@ -26,14 +26,17 @@ use sha2::{Digest, Sha256};
 
 use crate::codec::{base58, bech32, cashaddr, conflux, cryptonote, nock, tari};
 use crate::coins::{
-    Family, FamilyParams, COINS, EPICBOX_VERSION, GROESTLCOIN_HRP, GROESTLCOIN_P2PKH_VERSION,
-    GROESTLCOIN_P2PKH_VERSION_TESTNET, NOID_ADDRESS_LEN, NOID_HRP, QUANTUS_SS58_PREFIX,
-    TARI_NETWORK_MAINNET, XELIS_HRP, XELIS_HRP_TESTNET, XELIS_SEPARATOR, ZANO_ADDRESS_PREFIX,
-    ZANO_AUDITABLE_ADDRESS_PREFIX,
+    Family, FamilyParams, COINS, DECRED_P2PKH_VERSION, EPICBOX_VERSION, GROESTLCOIN_HRP,
+    GROESTLCOIN_P2PKH_VERSION, GROESTLCOIN_P2PKH_VERSION_TESTNET, NOID_ADDRESS_LEN, NOID_HRP,
+    QUANTUS_SS58_PREFIX, TARI_NETWORK_MAINNET, XELIS_HRP, XELIS_HRP_TESTNET, XELIS_SEPARATOR,
+    ZANO_ADDRESS_PREFIX, ZANO_AUDITABLE_ADDRESS_PREFIX,
 };
 
 /// Characters in a Warthog address: 24 bytes (`hash160(20) ‖ checksum(4)`), two nibbles each.
 const WARTHOG_HEX_LEN: usize = 48;
+
+/// Payload length of a Decred address once the checksum is removed: `version(2) ‖ hash160(20)`.
+const DECRED_PAYLOAD_LEN: usize = 22;
 
 /// Base58 characters in an epicbox address: 39 bytes (`version(2) ‖ pubkey(33) ‖ checksum(4)`).
 const EPICBOX_BASE58_LEN: usize = 52;
@@ -195,6 +198,19 @@ pub fn detect_family(addr: &str) -> Option<Family> {
     //    unchecked arm below it used to call it separately on the same string, paying that twice
     //    for one classification.
     if let Some(raw) = base58::decode(a) {
+        // 4-. Decred: `Base58([0x07, 0x3f] ‖ hash160(20) ‖ checksum(4))`, where the checksum is the first
+        //     four bytes of a double BLAKE-256, not Bitcoin's double SHA-256. The checksum and the
+        //     two version bytes are both verified, so a mistyped address is not reported as Decred.
+        //     Only the mainnet `Ds` form is claimed: a testnet `Ts`, or a `De`, `DS` or `Dk` address
+        //     of another script type, is a different payout target and comes back unrecognized.
+        //     Source: `decred/dcrd` `txscript/stdaddr` and `chaincfg/mainnetparams.go`; the
+        //     derivation side is `forager-wallet`'s `families/decred.rs`.
+        if let Some(payload) = base58::verify_check_blake256(&raw) {
+            if payload.len() == DECRED_PAYLOAD_LEN && payload.starts_with(&DECRED_P2PKH_VERSION) {
+                return Some(Family::Decred);
+            }
+        }
+
         // 4a. Base58check: verify the double-SHA256 checksum, which rules out lookalikes. Two
         //     modelled families share it, and the *payload length* is what separates them — both
         //     wrap the same 20-byte hash160, and only one puts a version byte in front of it:
@@ -396,6 +412,7 @@ pub fn family_name(f: Family) -> &'static str {
         Family::Zano => "Zano (Zx / aZx)",
         Family::Tari => "Tari (base58 dual address)",
         Family::Qrl => "QRL (Q + hex, XMSS)",
+        Family::Decred => "Decred (base58, BLAKE-256 checksum)",
     }
 }
 
@@ -2395,5 +2412,69 @@ mod tests {
             body.extend_from_slice(&ck[..4]);
             assert_eq!(detect_family(&cryptonote::encode(&body)), None);
         }
+    }
+
+    /// Mainnet `Ds` pay-to-pubkey-hash addresses published in `decred/dcrd`
+    /// `txscript/stdaddr/address_test.go`. The derivation side is `forager-wallet`'s
+    /// `families/decred.rs`.
+    const DECRED_STDADDR: [&str; 2] = [
+        "DsUZxxoHJSty8DCfwfartwTYbuhmVct7tJu",
+        "DsU7xcg53nxaKLLcAUSKyRndjG78Z2VZnX9",
+    ];
+
+    #[test]
+    fn detects_decred() {
+        for a in DECRED_STDADDR {
+            assert_eq!(detect_family(a), Some(Family::Decred), "{a}");
+            assert_eq!(check(a, Family::Decred), Verdict::Ok, "{a}");
+        }
+    }
+
+    /// The checksum is double BLAKE-256 and the version is `0x073f`, and both are verified: a
+    /// corrupted paste, the testnet `Ts` address of the same file, and an address whose checksum
+    /// was computed with Bitcoin's SHA-256 must not come back as a confident Decred.
+    #[test]
+    fn a_corrupted_or_foreign_decred_address_is_not_classified_as_decred() {
+        // Every single-character change breaks the checksum (the dcrd file's own bad-checksum and
+        // invalid-character cases are among them).
+        for a in DECRED_STDADDR {
+            for pos in 0..a.len() {
+                let mut bad = a.as_bytes().to_vec();
+                bad[pos] = if bad[pos] == b'A' { b'B' } else { b'A' };
+                let bad = String::from_utf8(bad).unwrap();
+                assert_ne!(detect_family(&bad), Some(Family::Decred), "{bad}");
+            }
+        }
+        // Mistyped with a character outside the base58 alphabet (`l`), from the dcrd test file.
+        assert_eq!(detect_family("DsUZxxoHlSty8DCfwfartwTYbuhmVct7tJu"), None);
+        // Testnet `Ts` (valid for Decred testnet, not a mainnet payout).
+        assert_ne!(
+            detect_family("Tso2MVTUeVrjHTBFedFhiyM7yVTbieqp91h"),
+            Some(Family::Decred)
+        );
+        assert_eq!(
+            check("Tso2MVTUeVrjHTBFedFhiyM7yVTbieqp91h", Family::Decred),
+            Verdict::Unrecognized
+        );
+        // The Decred payload under a SHA-256 checksum: right version, wrong hash.
+        let mut payload = vec![0x07u8, 0x3f];
+        payload.extend_from_slice(&[0x11; 20]);
+        let sha_checked = base58::encode_check(&payload);
+        assert_ne!(detect_family(&sha_checked), Some(Family::Decred));
+        // The right checksum under the wrong version (`De…`, Ed25519) is a different script type.
+        let mut ed = vec![0x07u8, 0x1f];
+        ed.extend_from_slice(&[0x11; 20]);
+        assert_ne!(
+            detect_family(&base58::encode_check_blake256(&ed)),
+            Some(Family::Decred)
+        );
+        // A Bitcoin address is a mismatch against a Decred expectation, not an unknown.
+        assert!(matches!(
+            check("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", Family::Decred),
+            Verdict::Mismatch {
+                detected: Family::P2pkh,
+                expected: Family::Decred
+            }
+        ));
     }
 }

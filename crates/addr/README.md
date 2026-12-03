@@ -19,13 +19,14 @@ Families: Taproot (bech32m), SegWit v0 (bech32), P2PKH (base58check), Ethereum (
 CryptoNote, Kaspa-family (CashAddr), Ergo, Alephium, XDAG, Warthog, Epic Cash epicbox, Conflux Core
 Space (CIP-37), Parano1d (bech32m `o1…`), Quantus (SS58 `qz…`), Nockchain (plain base58 of a
 Tip5 digest), Xelis (bech32 with a `:` separator, `xel:…`), Tari (a base58 dual address,
-`12…`/`14…`) and Zano (CryptoNote block-base58, `Zx…`/`aZx…`), across 67 coins. A Quai address is classified as Ethereum, which it is byte for
+`12…`/`14…`) Zano (CryptoNote block-base58, `Zx…`/`aZx…`) and Decred (`Ds…`, base58check under a double
+BLAKE-256), across 68 coins. A Quai address is classified as Ethereum, which it is byte for
 byte; its zone and ledger rule is a generation rule (`coins::quai_payout_scope`). Groestlcoin is classified as SegWit v0 and P2PKH: its bech32
 address is Bitcoin's construction, and its base58 address is P2PKH under a double-Groestl-512
 checksum.
 
 Classification verifies a checksum wherever the scheme has one: base58check's double-SHA256
-(double Groestl-512 for Groestlcoin),
+(double Groestl-512 for Groestlcoin), Decred's double BLAKE-256,
 bech32/bech32m's polymod, CashAddr's polymod, Ergo's Blake2b-256, CryptoNote's Keccak-256, and
 Ethereum's EIP-55 case checksum. A mistyped address is therefore reported as unclassifiable rather
 than as a confident answer. Two scheme-level exceptions, stated plainly because they are the crate's
