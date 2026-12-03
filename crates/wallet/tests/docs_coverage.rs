@@ -400,6 +400,21 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // the top bytes, so the first two characters are always `es` (the fixed-fill brackets run
         // `esWJ`..`esaC`; epic-wallet documents mainnet as `es`).
         coins::FamilyParams::Epic => Leading::Forced("es".to_string()),
+        // `base58(0x07 0x3f ‖ 20 free bytes ‖ 4 checksum bytes)`: the same bracketing as P2PKH with
+        // a two-byte version. The BLAKE-256 checksum is a function of the hash rather than free,
+        // so bracketing it as free only widens the bracket. The ends encode to `Ds…` at both.
+        coins::FamilyParams::Decred => shared_leading_characters(
+            &base58::encode(&payload_end(
+                &forager_addr::coins::DECRED_P2PKH_VERSION,
+                0x00,
+                HASH160 + CHECKSUM,
+            )),
+            &base58::encode(&payload_end(
+                &forager_addr::coins::DECRED_P2PKH_VERSION,
+                0xff,
+                HASH160 + CHECKSUM,
+            )),
+        ),
         // `base58` of the integer `a + b p + c p^2 + d p^3 + e p^4` over five Tip5 limbs, with no
         // checksum and no version byte (`forager_addr::codec::nock`). A hash fills the whole range
         // below `p^5`, so the leading digit is key-dependent and so is the length (54 or 55).
