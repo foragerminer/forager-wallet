@@ -27,9 +27,9 @@ use sha2::{Digest, Sha256};
 use crate::codec::{base58, bech32, cashaddr, conflux, cryptonote, nock, tari};
 use crate::coins::{
     Family, FamilyParams, COINS, DECRED_P2PKH_VERSION, EPICBOX_VERSION, GROESTLCOIN_HRP,
-    GROESTLCOIN_P2PKH_VERSION, GROESTLCOIN_P2PKH_VERSION_TESTNET, NOID_ADDRESS_LEN, NOID_HRP,
-    QUANTUS_SS58_PREFIX, TARI_NETWORK_MAINNET, XELIS_HRP, XELIS_HRP_TESTNET, XELIS_SEPARATOR,
-    ZANO_ADDRESS_PREFIX, ZANO_AUDITABLE_ADDRESS_PREFIX,
+    GROESTLCOIN_P2PKH_VERSION, GROESTLCOIN_P2PKH_VERSION_TESTNET, NEXA_P2PKT_HEADER, NEXA_PREFIX,
+    NOID_ADDRESS_LEN, NOID_HRP, QUANTUS_SS58_PREFIX, TARI_NETWORK_MAINNET, XELIS_HRP,
+    XELIS_HRP_TESTNET, XELIS_SEPARATOR, ZANO_ADDRESS_PREFIX, ZANO_AUDITABLE_ADDRESS_PREFIX,
 };
 
 /// Characters in a Warthog address: 24 bytes (`hash160(20) ‖ checksum(4)`), two nibbles each.
@@ -139,6 +139,20 @@ pub fn detect_family(addr: &str) -> Option<Family> {
     if let Some(decoded) = cashaddr::decode(a) {
         if kaspa_prefixes().any(|p| p == decoded.prefix) {
             return Some(Family::KaspaAddr);
+        }
+    }
+
+    // 2a'. Nexa: the same CashAddr checksum under the `nexa` prefix, claimed only for the
+    //     pay-to-public-key-template payload (`0x98 0x17 0x00 0x51 0x14` and a 20-byte hash). Any
+    //     other Nexa address type (a script vault, a group address) is a different payout target
+    //     and comes back unrecognized. The derivation side is `forager-wallet`'s `families/nexa.rs`.
+    if let Some(decoded) = cashaddr::decode(a) {
+        if decoded.prefix == NEXA_PREFIX
+            && decoded.version == NEXA_P2PKT_HEADER[0]
+            && decoded.payload.len() == NEXA_P2PKT_HEADER.len() - 1 + 20
+            && decoded.payload.starts_with(&NEXA_P2PKT_HEADER[1..])
+        {
+            return Some(Family::Nexa);
         }
     }
 
@@ -413,6 +427,7 @@ pub fn family_name(f: Family) -> &'static str {
         Family::Tari => "Tari (base58 dual address)",
         Family::Qrl => "QRL (Q + hex, XMSS)",
         Family::Decred => "Decred (base58, BLAKE-256 checksum)",
+        Family::Nexa => "Nexa (nexa: CashAddr, P2PKT)",
     }
 }
 
@@ -2529,5 +2544,48 @@ mod tests {
                 expected: Family::Decred
             }
         ));
+    }
+
+    /// Nexa pay-to-public-key-template addresses published in `nexa/libnexa-ts@5cbf6a3f` and in
+    /// the `nexa/nexa` repository's own example. The derivation side is `forager-wallet`'s
+    /// `families/nexa.rs`.
+    const NEXA_VECTORS: [&str; 3] = [
+        "nexa:nqtsq5g5ka5ta9v3ad0a844zs2yd2n4ckq760lc4eyl9mrq2",
+        "nexa:nqtsq5g5wpr5aht6qggegag50s7uhrypc23yhp52cmdsspct",
+        "nexa:nqtsq5g5afx6leupc52th7k3gf9vc3dxl6zfev63wp0y86n9",
+    ];
+
+    /// A mainnet Nexa script-vault address (type byte `0x98`, a 48-byte template script) read from
+    /// explorer.nexa.org on 2026-12-05. Its checksum is valid, and it is not a payout key.
+    const NEXA_VAULT: &str =
+        "nexa:nqcqq9zxrtf9pqwtqyvaqdpctlc4fjxn444a6as5jfjqn094js6h54jck4fju3dg7en65pa0q0gxuysqh63pc2mz";
+
+    #[test]
+    fn detects_nexa() {
+        for a in NEXA_VECTORS {
+            assert_eq!(detect_family(a), Some(Family::Nexa), "{a}");
+            assert_eq!(check(a, Family::Nexa), Verdict::Ok, "{a}");
+            assert_eq!(a.len(), 53);
+        }
+    }
+
+    #[test]
+    fn a_corrupted_or_other_nexa_address_is_not_classified_as_a_key_address() {
+        // The vault address has a valid checksum under the `nexa` prefix but is another script
+        // type, so it is not claimed as a single-key address.
+        assert!(crate::codec::cashaddr::decode(NEXA_VAULT).is_some());
+        assert_ne!(detect_family(NEXA_VAULT), Some(Family::Nexa));
+        // One changed character fails the checksum.
+        let a = NEXA_VECTORS[0];
+        for pos in "nexa:".len()..a.len() {
+            let mut bad = a.as_bytes().to_vec();
+            bad[pos] = if bad[pos] == b'q' { b'p' } else { b'q' };
+            let bad = String::from_utf8(bad).unwrap();
+            assert_ne!(detect_family(&bad), Some(Family::Nexa), "{bad}");
+        }
+        // The same payload under a Kaspa prefix is not Nexa.
+        let d = crate::codec::cashaddr::decode(a).unwrap();
+        let kaspa = crate::codec::cashaddr::encode("kaspa", d.version, &d.payload);
+        assert_ne!(detect_family(&kaspa), Some(Family::Nexa));
     }
 }

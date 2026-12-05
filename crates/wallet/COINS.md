@@ -127,6 +127,7 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `zano` | Zano | Zano | `Zx…` | — |
 | `qrl` | QRL | QRL | `Q010500…` | — |
 | `dcr` | Decred | Decred | `Ds…` | — |
+| `nexa` | Nexa | Nexa (P2PKT, CashAddr) | `nexa:nqtsq5g5…` | — |
 | `sugar` | Sugarchain | SegWit v0 | `sugar1q…` | — |
 | `advc` | AdventureCoin | SegWit v0 | `advc1q…` | — |
 | `mgpc` | Magpiecoin | SegWit v0 | `mgpc1q…` | — |
@@ -360,6 +361,17 @@ These rows need a word of explanation:
   network hashrate on 2026-12-05); `mbc`'s only address vector is a documentation example of
   the official ApiServer. **Not checked:** an import of a printed WIF into any of these wallets,
   and a live pool payout.
+- **`nexa`** — Nexa, mainnet only, single-key form. The address is the CashAddr encoding (Kaspa's
+  checksum, the `nexa` prefix) of `0x98 ‖ 0x17 ‖ 0x00 ‖ 0x51 ‖ 0x14 ‖ HASH160(0x21 ‖ compressed
+  pubkey)`: the hash covers the one-byte push opcode as well as the key, which is why a Bitcoin
+  HASH160 of the bare key gives a different address. Every address is 53 characters opening
+  `nexa:nqtsq5g5`. The printed secret is a WIF (version 35, opening `6`). Other Nexa address types,
+  such as the script vault, are valid Nexa addresses but are not claimed by detection. A Nexa
+  wallet seeds from a BIP39 phrase, which this key is not part of, and `new --hd` does not apply.
+  Sources, facts and vectors only (MIT): `gitlab.com/nexa/nexa@11bfbf90` `src/chainparams.cpp` and
+  `src/cashaddrenc.h`, and the known-answer tests of `nexa/libnexa-ts@5cbf6a3f` (a WIF and a public
+  key, each with its address). **Not checked:** importing a printed WIF into a Nexa wallet, and a
+  live pool payout.
 - **`qu`, `pinch`** — Ethereum's address and key, unchanged (plain EIP-55, no chain-specific
   checksum). Quinvium is chain id 52401 and Pinch is 5261646; neither is a parameter here, because
   an Ethereum address is the same on every chain. The vectors are Ethereum's own (privkey 1 gives

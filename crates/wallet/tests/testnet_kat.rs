@@ -252,6 +252,8 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         // QRL: one address form on every network.
         | coins::FamilyParams::Qrl
         | coins::FamilyParams::Decred
+        // Nexa: only the mainnet prefix is modelled.
+        | coins::FamilyParams::Nexa
         | coins::FamilyParams::Ethereum => false,
     }
 }

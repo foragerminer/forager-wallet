@@ -54,3 +54,7 @@ Copyright (c) 2013-2016 The btcsuite developers, Copyright (c) 2015-2025 The Dec
 Permission to use, copy, modify, and distribute this software for any purpose with or without fee
 is hereby granted, provided that the above copyright notice and this permission notice appear in
 all copies.
+
+crates/wallet/src/families/nexa.rs and the Nexa known-answer tests use facts and test vectors
+from Nexa, https://gitlab.com/nexa/nexa and https://github.com/nexa/libnexa-ts, licensed under the
+MIT licence. The code is written from those projects' published constants and vectors, not copied.

@@ -261,6 +261,12 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("Mimblewimble slates exchanged through epicbox, so receiving needs software");
         println!("that holds this key and speaks epicbox. Confirm with the pool before mining.");
     }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Nexa) {
+        println!();
+        println!("The WIF (starts with 6) imports into a Nexa wallet as a single key. A Nexa");
+        println!("wallet seeds from a BIP39 phrase, which this key is not part of. Before mining");
+        println!("to the address, import the WIF and confirm the wallet shows the same address.");
+    }
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Decred) {
         println!();
         println!("The WIF (Pm...) imports into a Decred wallet as a single key, for example with");
@@ -606,6 +612,7 @@ fn family_label(family: Family) -> &'static str {
         Family::Qrl => "QRL (Q + hex, XMSS hexseed; stateful key)",
         Family::Zano => "Zano (Zx, 26-word seed phrase)",
         Family::Decred => "Decred (Base58Check, BLAKE-256, two-byte version)",
+        Family::Nexa => "Nexa (nexa: CashAddr, pay-to-public-key-template)",
     }
 }
 
@@ -692,6 +699,16 @@ mod tests {
         .is_err());
         // Nockchain is not an HD coin.
         assert!(run(&argv(&["new", "--hd", "--coin", "nock"])).is_err());
+    }
+
+    #[test]
+    fn new_and_restore_nexa() {
+        assert!(run(&argv(&["new", "--coin", "nexa"])).is_ok());
+        let wif = "6Bsmpv2bukMy3hbFUbBUvv54TjG7SVFuyezv62Nu62voVRGWYghC";
+        assert!(run(&argv(&["restore", wif, "--coin", "nexa"])).is_ok());
+        assert!(run(&argv(&["restore", "not-hex", "--coin", "nexa"])).is_err());
+        assert!(run(&argv(&["new", "--coin", "nexa", "--testnet"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "nexa"])).is_err());
     }
 
     #[test]

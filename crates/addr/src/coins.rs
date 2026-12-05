@@ -95,6 +95,11 @@ pub enum Family {
     /// rounds), the version is two bytes, and only the mainnet ECDSA-secp256k1 pay-to-pubkey-hash
     /// form is modelled.
     Decred,
+    /// Nexa (NEXA): a CashAddr-style `nexa:` address (the Kaspa checksum, bech32's alphabet) whose
+    /// payload is the script-template form of a pay-to-public-key-template output,
+    /// `0x98 ‖ 0x17 ‖ 0x00 ‖ 0x51 ‖ 0x14 ‖ HASH160(0x21 ‖ compressed_pubkey)`. 53 characters
+    /// opening `nexa:nqtsq5g5`. Only that single-key form is modelled.
+    Nexa,
 }
 
 /// Zano's normal-address network prefix, `0xc5` (`Zx…`): `CURRENCY_PUBLIC_ADDRESS_BASE58_PREFIX`
@@ -171,6 +176,20 @@ pub const DECRED_WIF_VERSION: [u8; 2] = [0x22, 0xde];
 
 /// The signature-type byte of an ECDSA secp256k1 key in a Decred WIF (`dcrec.STEcdsaSecp256k1`).
 pub const DECRED_WIF_SIG_ECDSA: u8 = 0;
+
+/// Network prefix of a Nexa mainnet address: `strNetworkID` and `cashaddrPrefix` in
+/// `gitlab.com/nexa/nexa` `src/chainparams.cpp`.
+pub const NEXA_PREFIX: &str = "nexa";
+
+/// The first payload bytes of a Nexa pay-to-public-key-template address, before the 20-byte key
+/// hash: the address type `0x98` (script template, `19 << 3`), the length `0x17` of the
+/// serialised template script, `OP_0` (no group), `OP_1` (the well-known template id of a
+/// single-key spend) and the `0x14` push of the 20-byte hash. Source: `src/cashaddrenc.cpp` and
+/// `src/script/standard.cpp` of the same repository, and the vectors in `nexa/libnexa-ts`.
+pub const NEXA_P2PKT_HEADER: [u8; 5] = [0x98, 0x17, 0x00, 0x51, 0x14];
+
+/// WIF version byte of a Nexa mainnet private key (`SECRET_KEY`, 35), which opens `6`.
+pub const NEXA_WIF_VERSION: u8 = 35;
 
 /// Human-readable part of a Parano1d (NOID) address. The reference node has exactly one, and uses it
 /// on every network: `ignotusnemo/parano1d@52938433` `noid_poseidon2b/src/primitives.rs`
@@ -347,6 +366,9 @@ pub enum FamilyParams {
     /// Decred has no per-coin parameters: the version bytes are the protocol constant
     /// `[0x07, 0x3f]`, and only mainnet is supported.
     Decred,
+    /// Nexa has no per-coin parameters: the prefix and the template header are protocol constants
+    /// ([`NEXA_PREFIX`], [`NEXA_P2PKT_HEADER`]), and only mainnet is supported.
+    Nexa,
 }
 
 impl FamilyParams {
@@ -375,6 +397,7 @@ impl FamilyParams {
             FamilyParams::Zano => Family::Zano,
             FamilyParams::Qrl => Family::Qrl,
             FamilyParams::Decred => Family::Decred,
+            FamilyParams::Nexa => Family::Nexa,
         }
     }
 
@@ -1301,6 +1324,19 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::Decred,
     },
+    // ---- Nexa family ----
+    // Nexa (NEXA, NexaPow): address = cashaddr("nexa", 0x98 ‖ 0x17 ‖ 0x00 ‖ 0x51 ‖ 0x14 ‖
+    // HASH160(0x21 ‖ compressed pubkey)), the pay-to-public-key-template form. WIF = Base58Check
+    // (35 ‖ key ‖ 0x01), opening `6`. Source: gitlab.com/nexa/nexa@11bfbf90 (MIT)
+    // src/chainparams.cpp L648-663 and src/cashaddrenc.h L17-20; vectors from nexa/libnexa-ts@5cbf6a3f
+    // (MIT). Mainnet only. Nexa wallets seed from a BIP39 phrase on m/44'/29223', but this tool does
+    // not derive it (no KAT), so there is no `--hd` row.
+    CoinSpec {
+        ticker: "nexa",
+        name: "Nexa",
+        hd_slip44: None,
+        params: FamilyParams::Nexa,
+    },
     // ---- Xelis family ----
     // Xelis (XEL): address = bech32 (classic constant) with `:` as the separator, HRP "xel"
     // (testnet "xet"), over `compressed_ristretto(s^-1 * H) ‖ 0x00`. The private key is a
@@ -1927,6 +1963,17 @@ pub static TOKEN_GRAMMAR: &[TokenSyntax] = &[
         caveat: None,
     },
     TokenSyntax {
+        family: "nexa",
+        keys: &[],
+        flags: &[],
+        syntax: "nexa:",
+        example: "nexa:",
+        caveat: Some(
+            "Mainnet only, and the single-key `nexa:nqtsq5g5...` form. A Nexa wallet seeds from a
+             BIP39 phrase, which this raw key is not part of.",
+        ),
+    },
+    TokenSyntax {
         family: "decred",
         keys: &[],
         flags: &[],
@@ -2073,6 +2120,7 @@ pub fn parse_token(token: &str) -> Result<CoinSpec, String> {
         "quai" => FamilyParams::Quai,
         "zano" => FamilyParams::Zano,
         "decred" => FamilyParams::Decred,
+        "nexa" => FamilyParams::Nexa,
         // Unreachable while `TOKEN_GRAMMAR` and this match list the same families — the lookup above
         // already rejected any name the grammar does not carry.  Report it instead of panicking, so a
         // grammar row added without an arm here degrades to a clear message; the
@@ -2472,6 +2520,7 @@ mod tests {
                 FamilyParams::Zano => Family::Zano,
                 FamilyParams::Qrl => Family::Qrl,
                 FamilyParams::Decred => Family::Decred,
+                FamilyParams::Nexa => Family::Nexa,
             };
             assert_eq!(spec.family(), expected, "{}", spec.ticker);
         }

@@ -410,6 +410,10 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // `base58(0x07 0x3f ‖ 20 free bytes ‖ 4 checksum bytes)`: the same bracketing as P2PKH with
         // a two-byte version. The BLAKE-256 checksum is a function of the hash rather than free,
         // so bracketing it as free only widens the bracket. The ends encode to `Ds…` at both.
+        // `cashaddr("nexa", 0x98 ‖ 0x17 ‖ 0x00 ‖ 0x51 ‖ 0x14 ‖ hash)`: the prefix, the colon, then
+        // the five constant header bytes, which are exactly 40 bits and so exactly eight 5-bit
+        // characters (`nqtsq5g5`) before the first hash-dependent bit.
+        coins::FamilyParams::Nexa => Leading::Forced(format!("{}:nqtsq5g5", coins::NEXA_PREFIX)),
         coins::FamilyParams::Decred => shared_leading_characters(
             &base58::encode(&payload_end(
                 &forager_addr::coins::DECRED_P2PKH_VERSION,

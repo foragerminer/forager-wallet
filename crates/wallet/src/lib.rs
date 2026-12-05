@@ -737,6 +737,18 @@ pub(crate) fn dispatch(
             ));
         }
 
+        // Nexa: mainnet only. The WIF carries its own version byte (35), so the arm returns early.
+        coins::FamilyParams::Nexa => {
+            if net == Network::Testnet {
+                return Err(WalletError::UnsupportedTestnet);
+            }
+            return Ok((
+                families::nexa::address(d),
+                SecretStd::Wif(families::nexa::wif(priv32)),
+                *priv32,
+            ));
+        }
+
         coins::FamilyParams::SegwitV0 {
             hrp,
             hrp_testnet,
@@ -2712,5 +2724,27 @@ mod tests {
             w.address, w2.address,
             "re-deriving from the printed canonical key must give the same address"
         );
+    }
+
+    /// Nexa through the public seam: the WIF and address of `libnexa-ts@5cbf6a3f`'s own test, in
+    /// both directions, with detection and the mainnet-only rule.
+    #[test]
+    fn nexa_wif_and_address_through_the_public_seam() {
+        const WIF: &str = "6Bsmpv2bukMy3hbFUbBUvv54TjG7SVFuyezv62Nu62voVRGWYghC";
+        const ADDR: &str = "nexa:nqtsq5g5ka5ta9v3ad0a844zs2yd2n4ckq760lc4eyl9mrq2";
+        let w = address_from_secret("nexa", WIF, Network::Mainnet).unwrap();
+        assert_eq!(w.address, ADDR);
+        assert_eq!(w.secret_std, SecretStd::Wif(WIF.to_string()));
+        assert_eq!(detect_family(&w.address), Some(Family::Nexa));
+        assert_eq!(check(&w.address, Family::Nexa), Verdict::Ok);
+        // The hex of the same key restores the same wallet.
+        let again = address_from_secret("nexa", &w.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, ADDR);
+        assert_eq!(
+            address_from_secret("nexa", PRIV1, Network::Testnet).err(),
+            Some(WalletError::UnsupportedTestnet)
+        );
+        let g = generate("nexa", Network::Mainnet).unwrap();
+        assert_eq!(detect_family(&g.address), Some(Family::Nexa));
     }
 }
