@@ -155,4 +155,48 @@ mod tests {
         // A one-byte truncation would collide with Monero's mainnet '4' tag.
         assert!(!sal.starts_with('4') && !zeph.starts_with('4'));
     }
+
+    /// Encode `varint(prefix) ‖ spend ‖ view ‖ Keccak[..4]` from published public keys, the way a
+    /// fork's own wallet does for a key pair it did not derive with Monero's view rule.
+    fn encode_pair(prefix: u64, spend_hex: &str, view_hex: &str) -> String {
+        let mut data = Vec::new();
+        cryptonote::write_varint(prefix, &mut data);
+        data.extend_from_slice(&hex32(spend_hex));
+        data.extend_from_slice(&hex32(view_hex));
+        let cks = crate::hash::keccak256(&data);
+        data.extend_from_slice(&cks[..4]);
+        cryptonote::encode(&data)
+    }
+
+    /// Ryo Currency (`RYoL…`, prefix 0x2ce192): the public spend and view keys and the address of
+    /// ryo-currency/ryo-currency@185dd1fa `tests/unit_tests/base58.cpp` L455-463. The four-byte
+    /// varint prefix is what the vector pins.
+    #[test]
+    fn ryo_standard_address_matches_the_reference_unit_test() {
+        let addr = encode_pair(
+            0x2c_e192,
+            "f724bc5c6cfbb9d97602c300423a2f28641874513a035778a0c1778d833201e9",
+            "220939689edf1abd5bc1d031f73ecd6c993add66d6808870456afeb8e7eeb68d",
+        );
+        assert_eq!(
+            addr,
+            "RYoLsj4udtoKEGvfPzGH5qC5VHGnLmafaAhoMooPwRALNwm2oSyK3myTaFefvyg5bviMbBXUFWN8McswTRowHNYXfo34V6dvk8n"
+        );
+    }
+
+    /// C64 Chain (`Wo…`, prefix 4146): the dev-fund public keys of the v1.1.1 source
+    /// (`C64_DEV_FUND_SPENDKEY` and `C64_DEV_FUND_VIEWKEY` in cryptonote_config.h) against the
+    /// address string the same source carries in simplewallet.h L56.
+    #[test]
+    fn c64_standard_address_matches_the_embedded_dev_fund_keys() {
+        let addr = encode_pair(
+            4146,
+            "76270b7a653b83cf1e0a575c1dd81164d56a756c4a396559b3794b482dd06579",
+            "dc41f834d2a5b14abb57d8249bf7ca0fbf49e488f3b25fbe89744024f96ca4f0",
+        );
+        assert_eq!(
+            addr,
+            "Wo45h477wwxP3iMFYTnHA73uk4ZhXvf6QHxE6YcD8mjdHySnEPfM8xtWexKKBkcFvNaoFVGyKSHtVH1qh53TCBo12R8n715mD"
+        );
+    }
 }

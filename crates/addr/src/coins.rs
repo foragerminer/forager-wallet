@@ -1048,6 +1048,49 @@ pub static COINS: &[CoinSpec] = &[
             network_byte_testnet: None,
         },
     },
+    // RYO (Ryo Currency, CryptoNight-GPU): a CryptoNote coin. The standard address prefix is
+    // 0x2ce192 = 2941330, rendering `RYoL…`. Source: ryo-currency/ryo-currency@185dd1fa33ba88c88bb22df9069ad368c0f9a27e
+    // src/cryptonote_config.h L287-295 (long `RYoL`, integrated `RYoN`, subaddress `RYoS`; the
+    // short `RYoK` form carries one key and is not minted). The repo's own
+    // tests/unit_tests/base58.cpp L455-463 pins a spend||view key pair to a `RYoL…` address, and
+    // `validate.rs` and `lib.rs` reproduce it. Testnet is not modelled.
+    CoinSpec {
+        ticker: "ryo",
+        name: "Ryo Currency",
+        hd_slip44: None,
+        params: FamilyParams::CryptoNote {
+            network_byte: 0x2c_e192,
+            network_byte_testnet: None,
+        },
+    },
+    // ARQ (Arqma, RandomARQ): Monero's key scheme under prefix 0x2cca = 11466, rendering `ar…`.
+    // Source: arqma/arqma@4b067e8c22d1feeab3f78c848c44fc24a1bcdd0e src/cryptonote_config.h L252
+    // (integrated 0x116bc7 and subaddress 0x6847 are not minted). Its GOV_WALLET_ADDRESS (L264)
+    // and DEV_WALLET_ADDRESS (L265) decode to this prefix with a valid checksum.
+    CoinSpec {
+        ticker: "arq",
+        name: "Arqma",
+        hd_slip44: None,
+        params: FamilyParams::CryptoNote {
+            network_byte: 0x2cca,
+            network_byte_testnet: None,
+        },
+    },
+    // C64 (C64 Chain, RandomWOW): a Wownero-derived chain that keeps Wownero's standard prefix
+    // 4146 = 0x1032, rendering `Wo…`. Source: c64chain-mainnet v1.1.1 (c64chain.com download,
+    // sha256 94b0487f146a1334564918ef00a1d4ba9b8a14aa4d45998807ea81862c705812)
+    // src/cryptonote_config.h L255 (integrated 6810, subaddress 12208 are not minted). Its source
+    // embeds the dev-fund spend and view public keys and the matching address string
+    // (simplewallet.h L56), which `validate.rs` re-encodes.
+    CoinSpec {
+        ticker: "c64",
+        name: "C64 Chain",
+        hd_slip44: None,
+        params: FamilyParams::CryptoNote {
+            network_byte: 4146,
+            network_byte_testnet: None,
+        },
+    },
     // ---- Kaspa family ----
     // Kaspa (KAS): kaspanet/rusty-kaspa crypto/addresses/src/lib.rs (Prefix enum).
     CoinSpec {
@@ -1449,6 +1492,183 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: Some(221),
         params: FamilyParams::P2pkh {
             version: &[0x0a, 0xb3],
+            version_testnet: None,
+            wif: 0x80,
+            compressed: true,
+        },
+    },
+    // SUGAR (Sugarchain): sugarchain-project/sugarchain@64bc05cc src/chainparams.cpp L264-270: PUBKEY_ADDRESS 63 (`S…`), SECRET_KEY 128, bech32_hrp "sugar".
+    CoinSpec {
+        ticker: "sugar",
+        name: "Sugarchain",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "sugar",
+            hrp_testnet: None,
+            wif: 0x80,
+            p2pkh_version: &[0x3f],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // ADVC (AdventureCoin): CryptoDevelopmentServices/AdventureCoin@337bb987 chainparams.cpp L153-159: PUBKEY_ADDRESS 23, SECRET_KEY 123, bech32_hrp "advc".
+    CoinSpec {
+        ticker: "advc",
+        name: "AdventureCoin",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "advc",
+            hrp_testnet: None,
+            wif: 0x7b,
+            p2pkh_version: &[0x17],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // MGPC (Magpiecoin): mgpc-lab/MagpieCoin@3de7819f chainparams.cpp L141-147: PUBKEY_ADDRESS 51, SECRET_KEY 211, bech32_hrp "mgpc".
+    CoinSpec {
+        ticker: "mgpc",
+        name: "Magpiecoin",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "mgpc",
+            hrp_testnet: None,
+            wif: 0xd3,
+            p2pkh_version: &[0x33],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // MWC (MinersWorldCoin): Miners-World-Coin-MWC/MinersWorldCoin@de4f341b chainparams.cpp L149-155: PUBKEY_ADDRESS 20, SECRET_KEY 123, bech32_hrp "mwc".
+    //         Not MimbleWimbleCoin, which shares the ticker.
+    CoinSpec {
+        ticker: "mwc",
+        name: "MinersWorldCoin",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "mwc",
+            hrp_testnet: None,
+            wif: 0x7b,
+            p2pkh_version: &[0x14],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // CPU (CPUchain): cpuchain/cpuchain@1c055a90 src/kernel/chainparams.cpp L138-144: PUBKEY_ADDRESS 28, SECRET_KEY 128, bech32_hrp "cpu".
+    CoinSpec {
+        ticker: "cpu",
+        name: "CPUchain",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "cpu",
+            hrp_testnet: None,
+            wif: 0x80,
+            p2pkh_version: &[0x1c],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // LYNC (Lyncoin): lyncoin/lyncoin@c289540d src/kernel/chainparams.cpp L159-165: PUBKEY_ADDRESS 234, SECRET_KEY 126, bech32_hrp "lc".
+    CoinSpec {
+        ticker: "lync",
+        name: "Lyncoin",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "lc",
+            hrp_testnet: None,
+            wif: 0x7e,
+            p2pkh_version: &[0xea],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // MBC (MicroBitcoin): MicroBitcoinOrg/MicroBitcoin@c32b4586 chainparams.cpp L169-175: PUBKEY_ADDRESS 26 (`B…`), SECRET_KEY 128, bech32_hrp "mbc".
+    CoinSpec {
+        ticker: "mbc",
+        name: "MicroBitcoin",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "mbc",
+            hrp_testnet: None,
+            wif: 0x80,
+            p2pkh_version: &[0x1a],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // BCBO (BitcoBoost): Bitcoboost/bitcoboost-core@ea6d71f1 src/kernel/chainparams.cpp L229-235: PUBKEY_ADDRESS 25 (`B…`), SECRET_KEY 153, bech32_hrp "bb".
+    CoinSpec {
+        ticker: "bcbo",
+        name: "BitcoBoost",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "bb",
+            hrp_testnet: None,
+            wif: 0x99,
+            p2pkh_version: &[0x19],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // URX (UraniumX): UraniumX/UraniumX@f9d6a23a chainparams.cpp L134-136: PUBKEY_ADDRESS 68, SECRET_KEY 12 (no bech32).
+    CoinSpec {
+        ticker: "urx",
+        name: "UraniumX",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x44],
+            version_testnet: None,
+            wif: 0x0c,
+            compressed: true,
+        },
+    },
+    // KRGN (Kerrigan): kerrigan-network/kerrigan@282e7590 chainparams.cpp L662-666: PUBKEY_ADDRESS 45, SECRET_KEY 204 (the repo's key_tests.cpp still holds Dash's address byte 76 and is not used).
+    CoinSpec {
+        ticker: "krgn",
+        name: "Kerrigan",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x2d],
+            version_testnet: None,
+            wif: 0xcc,
+            compressed: true,
+        },
+    },
+    // VIPS (VIPSTARCOIN): VIPSTARCOIN/VIPSTARCOIN@b33cf2b9 chainparams.cpp L176-178: PUBKEY_ADDRESS 70, SECRET_KEY 128 (no bech32).
+    CoinSpec {
+        ticker: "vips",
+        name: "VIPSTARCOIN",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x46],
+            version_testnet: None,
+            wif: 0x80,
+            compressed: true,
+        },
+    },
+    // PEPEW (Pepepow): MattF42/PePe-core@bc08108c src/chainparams.cpp L202-206: PUBKEY_ADDRESS 55 (`P…`), SECRET_KEY 204; a Dash fork, not Kaspa. Its key_tests.cpp still holds Dash vectors (address byte 76) and is not used.
+    CoinSpec {
+        ticker: "pepew",
+        name: "Pepepow",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x37],
+            version_testnet: None,
+            wif: 0xcc,
+            compressed: true,
+        },
+    },
+    // JUNO (Juno): juno-cash/junocash@484a0613 src/chainparams.cpp L156-160: PUBKEY_ADDRESS {0x1C,0xB8} (`t1…`, as Zcash), SECRET_KEY 0x80. Transparent form only: Juno pays shielded Orchard addresses after the miner moves coins.
+    CoinSpec {
+        ticker: "juno",
+        name: "Juno",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x1c, 0xb8],
+            version_testnet: None,
+            wif: 0x80,
+            compressed: true,
+        },
+    },
+    // YDA (YadaCoin): pdxwebdev/yadacoin@bb39b3b8: python-bitcoinlib P2PKHBitcoinAddress (version 0), WIF 0x80 || key || 0x01 in yadacoin/core/config.py L648-654. Bitcoin's bytes exactly.
+    CoinSpec {
+        ticker: "yda",
+        name: "YadaCoin",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x00],
             version_testnet: None,
             wif: 0x80,
             compressed: true,

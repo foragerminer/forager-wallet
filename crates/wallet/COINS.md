@@ -125,6 +125,23 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `zano` | Zano | Zano | `Zx…` | — |
 | `qrl` | QRL | QRL | `Q010500…` | — |
 | `dcr` | Decred | Decred | `Ds…` | — |
+| `sugar` | Sugarchain | SegWit v0 | `sugar1q…` | — |
+| `advc` | AdventureCoin | SegWit v0 | `advc1q…` | — |
+| `mgpc` | Magpiecoin | SegWit v0 | `mgpc1q…` | — |
+| `mwc` | MinersWorldCoin | SegWit v0 | `mwc1q…` | — |
+| `cpu` | CPUchain | SegWit v0 | `cpu1q…` | — |
+| `lync` | Lyncoin | SegWit v0 | `lc1q…` | — |
+| `mbc` | MicroBitcoin | SegWit v0 | `mbc1q…` | — |
+| `bcbo` | BitcoBoost | SegWit v0 | `bb1q…` | — |
+| `urx` | UraniumX | P2PKH | `U…` | — |
+| `krgn` | Kerrigan | P2PKH | `K…` | — |
+| `vips` | VIPSTARCOIN | P2PKH | `V…` | — |
+| `pepew` | Pepepow | P2PKH | `P…` | — |
+| `juno` | Juno (transparent) | P2PKH | `t1…` | — |
+| `yda` | YadaCoin | P2PKH | `1…` | — |
+| `ryo` | Ryo Currency | CryptoNote | `RYoL…` | — |
+| `arq` | Arqma | CryptoNote | `ar…` | — |
+| `c64` | C64 Chain | CryptoNote | `Wo…` | — |
 
 These rows need a word of explanation:
 
@@ -325,6 +342,31 @@ These rows need a word of explanation:
   `wif_test.go`; the address encoder against `stdaddr/address_test.go`; and key to address
   end to end against the `Ds` addresses `hdkeychain/example_test.go` prints for a hard-coded `dprv`.
   **Not checked:** importing a printed WIF into `dcrwallet`, and a live pool payout.
+- **`sugar`, `advc`, `mgpc`, `mwc`, `cpu`, `lync`, `mbc`, `bcbo`, `urx`, `krgn`, `vips`, `pepew`,
+  `juno`, `yda`** — Bitcoin-family rows, mainnet only, each with the version bytes read from the
+  coin's own `chainparams.cpp` (the commit and lines are in `crates/addr/src/coins.rs`) and
+  checked by decoding an address the chain issued (`validate.rs`). The derivation vectors for
+  `sugar` and `juno` are the (WIF, address) pairs of those repositories' own `key_tests.cpp`. The
+  rest have no published key pair, because their `key_tests.cpp` still holds Bitcoin, Dash or
+  Qtum data, so for those the version bytes and the HRP rest on the chainparams and the on-chain
+  address, and the key-to-address step rests on the shared P2PKH and SegWit encoders. Notes:
+  `pepew` is a Dash fork (`P…`, WIF `0xcc`), not Kaspa-derived; `kerrigan`'s own tests keep Dash's
+  address byte, so they were not used; `juno` is the transparent `t1…` form only, because Juno pays
+  shielded Orchard addresses after the miner moves its coins; `yda` is Bitcoin's bytes exactly
+  (YadaCoin's licence, the YOSL, was read for facts only, no code was taken); `mwc` is
+  MinersWorldCoin, not MimbleWimbleCoin; `cpu` is CPUchain; `vips` is nearly idle (about 550 H/s
+  network hashrate on 2026-12-05); `mbc`'s only address vector is a documentation example of
+  the official ApiServer. **Not checked:** an import of a printed WIF into any of these wallets,
+  and a live pool payout.
+- **`ryo`, `arq`, `c64`** — CryptoNote rows (prefixes `0x2ce192`, `0x2cca` and `0x1032`), standard
+  address only. The view key follows Monero's rule (`keccak(spend)`, reduced), which is how a
+  legacy Ryo, Arqma or C64 wallet derives it. A current Ryo wallet derives spend and view
+  independently from a 16-byte seed, so a key made here restores in a Ryo wallet only as a spend
+  and view key pair, not as a seed. The Ryo vector is the reference unit test's key pair and
+  address (`tests/unit_tests/base58.cpp`). Arqma has no key-pair vector, so its prefix rests on
+  the dev-fund addresses in `cryptonote_config.h`. C64's source embeds the dev-fund public keys
+  and the matching address string; that address is also Wownero's donation address, so check it
+  before trusting a C64 payout to a copy of it.
 - **`firo`** — one of the two `(most keys)` rows. Version byte `0x52` puts the 25-byte payload
   astride the base58 boundary between digit 32 (`Z`) and digit 33 (`a`): the interval the payload
   can occupy lies 1.222% below that boundary and 98.778% above it, so 98.8% of keys render `a…` and
@@ -338,7 +380,7 @@ These rows need a word of explanation:
   every possible key.
 
 **Testnet.** `--testnet` works where the coin defines one. `--legacy` renders the base58 form for a
-SegWit-default coin (`btc`, `ltc`, `vtc`, `qtc`, `kcn`, `rin`, `lpepe`, `grs`, `scash`, `alpha`).
+SegWit-default coin (`btc`, `ltc`, `vtc`, `qtc`, `kcn`, `rin`, `lpepe`, `grs`, `scash`, `alpha`, `sugar`, `advc`, `mgpc`, `mwc`, `cpu`, `lync`, `mbc`, `bcbo`).
 
 **Evrmore has no SLIP-44 coin type, so it has no `--hd` path.** Evrmore is a Ravencoin fork that
 changed only the address version byte (33, rendering `E…`) and kept Ravencoin's WIF byte. SLIP-44

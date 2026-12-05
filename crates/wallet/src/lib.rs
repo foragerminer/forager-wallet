@@ -1552,6 +1552,36 @@ mod tests {
                 "L1JRPTaJj5C4b9W5GFtRG2Gvo1n8EGatNiz",
                 "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
             ),
+            (
+                "urx",
+                "UYfHWYACeLNLknfstJkzoNvUvQxhMqow4w",
+                "2mxZrwKo6qzehDADdujiZ68qzDQq22FixJUZiTA8tk3YPUVYWdgM",
+            ),
+            (
+                "krgn",
+                "KHtQs3JaKBiBwpTtKf6feVfPSp3131uG3M",
+                "XBHddvWWiMu3nZhhpTXBQWJMmdz5JNKJD85b9fgKAckCT2coW3Y4",
+            ),
+            (
+                "vips",
+                "VMLVUkkn4hJ6Pex3w9RdmdU4BRUarszhHH",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                "pepew",
+                "PKGSi8HTQzLx89rkZrRrVkPFjrcSC55NP9",
+                "XBHddvWWiMu3nZhhpTXBQWJMmdz5JNKJD85b9fgKAckCT2coW3Y4",
+            ),
+            (
+                "juno",
+                "t1UYsZVJkLPeMjxEtACvSxfWuNmddpWfxzs",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                "yda",
+                "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
         ] {
             let w = address_from_secret(ticker, PRIV1, Network::Mainnet).unwrap();
             assert_eq!(w.address, address, "{ticker}");
@@ -1601,6 +1631,54 @@ mod tests {
                 "lpep1qw508d6qejxtdg4y5r3zarvary0c5xw7kgve39y",
                 "LVuDpNCSSj6pQ7t9Pv6d6sUkLKoqDEVUnJ",
                 "T33ydQRKp4FCW5LCLLUB7deioUMoveiwekdwUwyfRDeGZm76aUjV",
+            ),
+            (
+                "sugar",
+                "sugar1qw508d6qejxtdg4y5r3zarvary0c5xw7kjjlkp2",
+                "SXyGazfm6S3xfcySmD6QNkZYmtfysC2jvc",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                "advc",
+                "advc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgv5ylw",
+                "AST9CekEhDWuxHPynRmeyjg5biNFSijvb3",
+                "KCKZKrKeXuguredV2KYqvQducSiEgUMR2Ld2pscePrhYeDYFHX5t",
+            ),
+            (
+                "mgpc",
+                "mgpc1qw508d6qejxtdg4y5r3zarvary0c5xw7ku8f2z9",
+                "Mhv2mh6JaGVSrRJQUB6aZFJ7DqafF638qD",
+                "YDM3e42owSK1cBo5gzHRyixmWgPe9JDPMDSW4r6yby2BRM1XYTbV",
+            ),
+            (
+                "mwc",
+                "mwc1qw508d6qejxtdg4y5r3zarvary0c5xw7ksv33l9",
+                "9ESLFKrNZg8HVyyiiAmhXMriiCbRK8FVhb",
+                "KCKZKrKeXuguredV2KYqvQducSiEgUMR2Ld2pscePrhYeDYFHX5t",
+            ),
+            (
+                "cpu",
+                "cpu1qw508d6qejxtdg4y5r3zarvary0c5xw7kdd9rr0",
+                "CT9A8CEgF7qJ3T6QuXSFQN31kEexxxa2oX",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                "lync",
+                "lc1qw508d6qejxtdg4y5r3zarvary0c5xw7kxflmtz",
+                "2dLmQxZe2WHHnWjpFwx3uJC75Q9jHRDnqBm",
+                "Ke4T3LQM4NSKnCfngYjXJvvNMkKCBjAbWfVRWEevsHxgVD9XQvN5",
+            ),
+            (
+                "mbc",
+                "mbc1qw508d6qejxtdg4y5r3zarvary0c5xw7ktef2l2",
+                "BeTx9ye6pkuYQapErgmcS7VSVE95Wwkeiz",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                "bcbo",
+                "bb1qw508d6qejxtdg4y5r3zarvary0c5xw7kzhnxsh",
+                "BF8MAsLp7aSfb9g9qGSHwzDerit8nAZAJX",
+                "PdiUUh8dnXB36B2XcbPdodUX5Ujoj2VDubJwcW1V8DJu69XHZWGg",
             ),
         ] {
             let w = address_from_secret(ticker, PRIV1, Network::Mainnet).unwrap();

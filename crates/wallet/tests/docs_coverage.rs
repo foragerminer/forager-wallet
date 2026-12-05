@@ -294,6 +294,13 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // bytes)`. The checksum is a function of the hash rather than free, so bracketing it as
         // free only widens the bracket — safe in the direction that matters, see
         // `shared_leading_characters`.
+        //
+        // A version that opens with a zero byte is decided without the bracket: base58 writes
+        // each leading zero byte of the payload as the character `1` (Bitcoin's own `1…` form), so
+        // `1` opens every address whatever the key is.
+        coins::FamilyParams::P2pkh { version, .. } if version[0] == 0x00 => {
+            Leading::Forced("1".to_string())
+        }
         coins::FamilyParams::P2pkh { version, .. } => shared_leading_characters(
             &base58::encode(&payload_end(version, 0x00, HASH160 + CHECKSUM)),
             &base58::encode(&payload_end(version, 0xff, HASH160 + CHECKSUM)),

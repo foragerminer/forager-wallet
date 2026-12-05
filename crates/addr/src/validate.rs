@@ -1003,6 +1003,51 @@ mod tests {
             // Groestlcoin: coinbase payee of blocks 6355180-6355250 (every tenth block read),
             // groestlsight.groestlcoin.org/api. The checksum is double Groestl-512.
             ("grs", "Fr5m2irs9vNWSAFXJK6KPtxqW9YWg384FX", "groestlsight 6355250"),
+            // Ryo Currency: the address in cryptonote_config.h L276, ryo-currency/ryo-currency@185dd1fa,
+            // and the spend||view vector of tests/unit_tests/base58.cpp L455-463.
+            (
+                "ryo",
+                "RYoLshssqU9WvHMwAmt4j6dtpgRERDqwzSiHF4V9nEb5YWmQ5pLSkJC9QudNseKrxBacKtQuLWhpSQ6GLXgyDWjKAGjNXH72VDJ",
+                "ryo cryptonote_config.h",
+            ),
+            (
+                "ryo",
+                "RYoLsj4udtoKEGvfPzGH5qC5VHGnLmafaAhoMooPwRALNwm2oSyK3myTaFefvyg5bviMbBXUFWN8McswTRowHNYXfo34V6dvk8n",
+                "ryo base58.cpp",
+            ),
+            // Arqma: GOV_WALLET_ADDRESS, arqma/arqma@4b067e8c src/cryptonote_config.h L264.
+            (
+                "arq",
+                "ar2dJ21SCuNiJndoQBf5ojhbdA7K8B3sREpnWSg4pHedXcwMbvUkYREAapZJMn3cVRj6VqDqDkj9bFoXLJViCmFs2qWkdufHt",
+                "arqma cryptonote_config.h",
+            ),
+            // C64 Chain: MONERO_DONATION_ADDR, src/simplewallet/simplewallet.h L56 of v1.1.1.
+            (
+                "c64",
+                "Wo45h477wwxP3iMFYTnHA73uk4ZhXvf6QHxE6YcD8mjdHySnEPfM8xtWexKKBkcFvNaoFVGyKSHtVH1qh53TCBo12R8n715mD",
+                "c64 simplewallet.h",
+            ),
+            // Read 2026-12-05 from each chain's own explorer or API, or from its source tree (juno,
+            // mbc). Sources are in the third column.
+            ("sugar", "STb8AkLFCq3Sxz1hjZWSnYqm3iYvLSBh9c", "sugarchain block 39808387, api.sugar.wtf"),
+            ("sugar", "sugar1q674kme4mr8jfajsmau57y5aaqmmzde5kdtusf5", "sugarchain block 45808390, api.sugar.wtf"),
+            ("urx", "USHoLjpjindi1swDFXWBcJQXa1YMGZXQyz", "uraniumx block 791507, explorer.uraniumx.org"),
+            ("advc", "AeD4pPi3D5kB9aMEgH3eRHoD6XMKbrpRAW", "adventurecoin block 271725, api2.adventurecoin.quest"),
+            ("mgpc", "McLqGWM7SRSAVMFM7oXS7FifwWDbdTMLGW", "magpiecoin block 1410351, poolab.org /api/blocks"),
+            ("mwc", "9SVovgTSYgXZhMmzZ9QvZdfrHysTT9PhGf", "minersworldcoin block 238514, api.minersworld.org"),
+            ("cpu", "CbA9XYWJzbHXGXCWKJjMpTv4X7UeYjoXbV", "cpuchain block 1, blockbook.cpuchain.org"),
+            ("cpu", "cpu1qdtg5v63elkma5q7tt6kl537ftkyh29qalkk323", "cpuchain block 3217690, blockbook.cpuchain.org"),
+            ("lync", "2dQ5vdh23XKXcXGy9NRQFm4PnTZQU2N4fwL", "lyncoin richlist, electrum.lcnxp.com"),
+            ("krgn", "KFEUQ2NoA1PW7uVTEqzYKvS3qh9myiQtSL", "kerrigan block 199640, explorer.kerrigan.network"),
+            ("vips", "VFixsia2EstV4uEEigUXUrknDGsFeWyNhE", "vipstarcoin block 3826526, vips.mofumofu.me"),
+            ("mbc", "BfSf3YKJ84P2vhSYLZkTCJvAmDtZs79XBH", "microbitcoin ApiServer README (documentation example)"),
+            ("bcbo", "bb1qmyvxxpjygqln3zm6tw2h3dyvgq2qd7rau9esd0", "bitcoboost block 32166 coinbase"),
+            ("bcbo", "bb1q0rfr4ges48ruh8ej8fup65d65mfp3alvn2rhna", "bitcoboost block 32166 founder output"),
+            ("pepew", "PA67vabCUDwf3yakHL7Uv4zR4Tn88x3b9k", "pepepow block 5318247 coinbase, explorer.pepepow.net"),
+            ("pepew", "PCcx9vBfCCjGmy138pvEMAhWRVEa8c8udv", "pepepow block 5318247 coinbase, explorer.pepepow.net"),
+            ("yda", "1F6e1q69qF8ZHcUqfsWCvAGiqBshReHaEg", "yadacoin block 624071, yadacoin.io"),
+            ("yda", "1FPVi9gaMB9xqtKCTwD5ABBW1XziRzMttq", "yadacoin block 624071, yadacoin.io"),
+            ("juno", "t1ffus9J1vhxvFqLoExGBRPjE7BcJxiSCTC", "junocash src/test/key_tests.cpp L27-35 (address of its WIF)"),
             // Opacra: DEV_FUND_ADDRESS, opacra/opacra@66380059 src/cryptonote_config.h, also
             // shown on explorer.opacra.org.
             (
