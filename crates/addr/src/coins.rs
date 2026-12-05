@@ -1183,6 +1183,27 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::Ethereum,
     },
+    // QU (Quinvium, ethash, chain id 52401): a go-ethereum-style chain. Addresses are Ethereum's
+    // 20-byte EIP-55 form with no chain-specific checksum (Lakylife/quinvium@22b9b831,
+    // networks/mainnet.json; the chain answered `eth_chainId` 0xccb1 on 2026-12-05). Its CLI test
+    // uses the Hardhat key whose address is the Ethereum one. No SLIP-44 row, so `hd_slip44: None`.
+    CoinSpec {
+        ticker: "qu",
+        name: "Quinvium",
+        hd_slip44: None,
+        params: FamilyParams::Ethereum,
+    },
+    // PINCH (Pinch, ethash, chain id 5261646 = 0x50494e): a core-geth 1.13.0 patch that touches
+    // only Ethash difficulty and rewards, so the address is Ethereum's plain EIP-55 form
+    // (pinch-core-1.13.0-pinch.6.patch, announced on bitcointalk topic 5598995; the public RPC
+    // answered `eth_chainId` 0x50494e on 2026-12-05). The patch has no licence header and was read
+    // for facts only. No SLIP-44 row, so `hd_slip44: None`.
+    CoinSpec {
+        ticker: "pinch",
+        name: "Pinch",
+        hd_slip44: None,
+        params: FamilyParams::Ethereum,
+    },
     // Quai (QUAI, KawPoW/SHA/Scrypt merged mining): Ethereum's address, `Keccak256(pubkey[1:])[12:]`
     // with EIP-55 case, scoped by its first two bytes. Byte 0 is the location (Cyprus1 = 0x00) and
     // bit 7 of byte 1 selects the ledger (clear = Quai, set = Qi). Source:

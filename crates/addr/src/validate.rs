@@ -1048,6 +1048,14 @@ mod tests {
             ("yda", "1F6e1q69qF8ZHcUqfsWCvAGiqBshReHaEg", "yadacoin block 624071, yadacoin.io"),
             ("yda", "1FPVi9gaMB9xqtKCTwD5ABBW1XziRzMttq", "yadacoin block 624071, yadacoin.io"),
             ("juno", "t1ffus9J1vhxvFqLoExGBRPjE7BcJxiSCTC", "junocash src/test/key_tests.cpp L27-35 (address of its WIF)"),
+            // Quinvium: the pool contract of docs/POOLS.md L105 (Lakylife/quinvium@22b9b831); mixed
+            // case, so the EIP-55 checksum is verified.
+            ("qu", "0xd7B63BCE0E77E0e53D7309e7E64cA4346e0dF5c8", "quinvium POOLS.md"),
+            ("qu", "0x0ADcCf762A0a57c0Dd16a661bf624A478e7677C3", "quinvium POOLS.md"),
+            // Pinch: the wPINCH vault and a second contract-holding address on PINCH mainnet,
+            // read through pinch.network/rpc on 2026-12-05. Mixed case, EIP-55 verified.
+            ("pinch", "0xcd8EEa09b3647D726F45F57EA2A328BFb52ACe08", "pinch wPINCH vault"),
+            ("pinch", "0xBE9169451e724bD6aab7712E8B452aF8840751Af", "pinch rpc"),
             // Opacra: DEV_FUND_ADDRESS, opacra/opacra@66380059 src/cryptonote_config.h, also
             // shown on explorer.opacra.org.
             (

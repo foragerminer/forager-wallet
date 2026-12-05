@@ -743,6 +743,8 @@ fn every_generated_source_verified_row_round_trips_through_detection() {
         ("xmg", Family::P2pkh),
         ("xbtx", Family::P2pkh),
         ("plx", Family::Ethereum),
+        ("qu", Family::Ethereum),
+        ("pinch", Family::Ethereum),
     ] {
         for i in 1u32..=32 {
             let secret = format!("{i:064x}");

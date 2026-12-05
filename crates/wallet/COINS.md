@@ -103,6 +103,8 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `ethw` | EthereumPoW | Ethereum | `0x…` | — |
 | `octa` | OctaSpace | Ethereum | `0x…` | — |
 | `plx` | Parallax | Ethereum | `0x…` | — |
+| `qu` | Quinvium | Ethereum | `0x…` | — |
+| `pinch` | Pinch | Ethereum | `0x…` | — |
 | `quai` | Quai | Ethereum | `0x00…` | `m/44'/994'` |
 | `cfx` | Conflux | Conflux Core Space (CIP-37) | `cfx:aa…` | — |
 | `xmr` | Monero | CryptoNote | `4…` | — |
@@ -358,6 +360,12 @@ These rows need a word of explanation:
   network hashrate on 2026-12-05); `mbc`'s only address vector is a documentation example of
   the official ApiServer. **Not checked:** an import of a printed WIF into any of these wallets,
   and a live pool payout.
+- **`qu`, `pinch`** — Ethereum's address and key, unchanged (plain EIP-55, no chain-specific
+  checksum). Quinvium is chain id 52401 and Pinch is 5261646; neither is a parameter here, because
+  an Ethereum address is the same on every chain. The vectors are Ethereum's own (privkey 1 gives
+  `0x7E5F…5Bdf`) and contract addresses read from each chain's repository or RPC, whose EIP-55
+  checksum `validate.rs` verifies. Pinch has no public repository: its patch to core-geth was read
+  for facts only.
 - **`ryo`, `arq`, `c64`** — CryptoNote rows (prefixes `0x2ce192`, `0x2cca` and `0x1032`), standard
   address only. The view key follows Monero's rule (`keccak(spend)`, reduced), which is how a
   legacy Ryo, Arqma or C64 wallet derives it. A current Ryo wallet derives spend and view

@@ -1712,6 +1712,20 @@ mod tests {
         assert!(address_from_secret("opca", PRIV1, Network::Testnet).is_err());
     }
 
+    /// QU (Quinvium) and PINCH use Ethereum's address unchanged, so privkey=1 gives the address
+    /// every Ethereum tool prints for it (the EIP-55 form of
+    /// `7e5f4552091a69125d5dfcb7b8c2659029395bdf`). Neither chain has a network parameter to model.
+    #[test]
+    fn qu_and_pinch_are_ethereum_addresses() {
+        for ticker in ["qu", "pinch"] {
+            let w = address_from_secret(ticker, PRIV1, Network::Mainnet).unwrap();
+            assert_eq!(
+                w.address, "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+                "{ticker}"
+            );
+        }
+    }
+
     /// RVN P2PKH for privkey=1.
     /// Chain params confirmed: RavenProject/Ravencoin/src/chainparams.cpp
     ///   PUBKEY_ADDRESS=60(0x3c), SECRET_KEY=128(0x80).
