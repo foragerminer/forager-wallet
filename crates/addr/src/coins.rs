@@ -100,6 +100,10 @@ pub enum Family {
     /// `0x98 ‖ 0x17 ‖ 0x00 ‖ 0x51 ‖ 0x14 ‖ HASH160(0x21 ‖ compressed_pubkey)`. 53 characters
     /// opening `nexa:nqtsq5g5`. Only that single-key form is modelled.
     Nexa,
+    /// Proxima (PROX): `a/` and the 64 lowercase hex characters of `BLAKE2b-256(0x00 ‖ ed25519
+    /// public key)`, the holder id of a signature lock. No checksum and no network prefix, 66
+    /// characters in all.
+    Proxima,
 }
 
 /// Zano's normal-address network prefix, `0xc5` (`Zx…`): `CURRENCY_PUBLIC_ADDRESS_BASE58_PREFIX`
@@ -187,6 +191,13 @@ pub const NEXA_PREFIX: &str = "nexa";
 /// single-key spend) and the `0x14` push of the 20-byte hash. Source: `src/cashaddrenc.cpp` and
 /// `src/script/standard.cpp` of the same repository, and the vectors in `nexa/libnexa-ts`.
 pub const NEXA_P2PKT_HEADER: [u8; 5] = [0x98, 0x17, 0x00, 0x51, 0x14];
+
+/// The `a/` that opens a Proxima address, the "address" form of a signature-lock holder id:
+/// `lunfardo314/proxima` `ledger/constraints_serde.go`.
+pub const PROXIMA_PREFIX: &str = "a/";
+
+/// Hex characters of a Proxima holder id, a 32-byte BLAKE2b-256 digest.
+pub const PROXIMA_HEX_LEN: usize = 64;
 
 /// WIF version byte of a Nexa mainnet private key (`SECRET_KEY`, 35), which opens `6`.
 pub const NEXA_WIF_VERSION: u8 = 35;
@@ -369,6 +380,9 @@ pub enum FamilyParams {
     /// Nexa has no per-coin parameters: the prefix and the template header are protocol constants
     /// ([`NEXA_PREFIX`], [`NEXA_P2PKT_HEADER`]), and only mainnet is supported.
     Nexa,
+    /// Proxima has no per-coin parameters: the `a/` prefix is a protocol constant
+    /// ([`PROXIMA_PREFIX`]) and the address has no network field.
+    Proxima,
 }
 
 impl FamilyParams {
@@ -398,6 +412,7 @@ impl FamilyParams {
             FamilyParams::Qrl => Family::Qrl,
             FamilyParams::Decred => Family::Decred,
             FamilyParams::Nexa => Family::Nexa,
+            FamilyParams::Proxima => Family::Proxima,
         }
     }
 
@@ -1337,6 +1352,18 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::Nexa,
     },
+    // ---- Proxima family ----
+    // Proxima (PROX): address = "a/" + hex(BLAKE2b-256(0x00 || ed25519 public key)), the holder id
+    // of a signature lock. The secret is a 32-byte RFC 8032 seed (the key store writes the 64-byte
+    // seed || public key form). Source: lunfardo314/proxima@5c1817c6 (MIT) ledger/lock_signature.go,
+    // ledger/base/tx_signature.go and ledger/constraints_serde.go; the key and holder id of
+    // kb/archive/shipped/hands_on_proxi_script.md pin the hash. No checksum, no network prefix.
+    CoinSpec {
+        ticker: "prox",
+        name: "Proxima",
+        hd_slip44: None,
+        params: FamilyParams::Proxima,
+    },
     // ---- Xelis family ----
     // Xelis (XEL): address = bech32 (classic constant) with `:` as the separator, HRP "xel"
     // (testnet "xet"), over `compressed_ristretto(s^-1 * H) ‖ 0x00`. The private key is a
@@ -1974,6 +2001,17 @@ pub static TOKEN_GRAMMAR: &[TokenSyntax] = &[
         ),
     },
     TokenSyntax {
+        family: "proxima",
+        keys: &[],
+        flags: &[],
+        syntax: "proxima:",
+        example: "proxima:",
+        caveat: Some(
+            "A Proxima address has no checksum: a mistyped address is still well-formed and its\n\
+             funds are lost.",
+        ),
+    },
+    TokenSyntax {
         family: "decred",
         keys: &[],
         flags: &[],
@@ -2121,6 +2159,7 @@ pub fn parse_token(token: &str) -> Result<CoinSpec, String> {
         "zano" => FamilyParams::Zano,
         "decred" => FamilyParams::Decred,
         "nexa" => FamilyParams::Nexa,
+        "proxima" => FamilyParams::Proxima,
         // Unreachable while `TOKEN_GRAMMAR` and this match list the same families — the lookup above
         // already rejected any name the grammar does not carry.  Report it instead of panicking, so a
         // grammar row added without an arm here degrades to a clear message; the
@@ -2521,6 +2560,7 @@ mod tests {
                 FamilyParams::Qrl => Family::Qrl,
                 FamilyParams::Decred => Family::Decred,
                 FamilyParams::Nexa => Family::Nexa,
+                FamilyParams::Proxima => Family::Proxima,
             };
             assert_eq!(spec.family(), expected, "{}", spec.ticker);
         }

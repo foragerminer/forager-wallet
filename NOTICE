@@ -58,3 +58,7 @@ all copies.
 crates/wallet/src/families/nexa.rs and the Nexa known-answer tests use facts and test vectors
 from Nexa, https://gitlab.com/nexa/nexa and https://github.com/nexa/libnexa-ts, licensed under the
 MIT licence. The code is written from those projects' published constants and vectors, not copied.
+
+crates/wallet/src/families/proxima.rs and the Proxima known-answer tests use facts and a test vector
+from Proxima, https://github.com/lunfardo314/proxima, licensed under the MIT licence. The code is
+written from that project's published constants and vector, not copied.

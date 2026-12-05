@@ -125,6 +125,23 @@ pub(crate) fn scalarmult_base(scalar: &[u8; 32]) -> [u8; 32] {
     compress(&x, &y)
 }
 
+/// The RFC 8032 public key of a 32-byte seed: `compress(clamp(SHA-512(seed)[..32]) · B)`
+/// (RFC 8032 §5.1.5). The expanded secret is zeroed before this returns.
+pub(crate) fn public_key_from_seed(seed: &[u8; 32]) -> [u8; 32] {
+    use sha2::{Digest, Sha512};
+    use zeroize::Zeroize;
+    let mut h = Sha512::digest(seed);
+    let mut a = [0u8; 32];
+    a.copy_from_slice(&h[..32]);
+    h.as_mut_slice().zeroize();
+    a[0] &= 0xF8;
+    a[31] &= 0x7F;
+    a[31] |= 0x40;
+    let pk = scalarmult_base(&a);
+    a.zeroize();
+    pk
+}
+
 /// `a·B + b·Q` for the compressed point `Q`, returned compressed; `None` if `Q`'s `y` is not below
 /// `p` or has no `x` on the curve.
 ///

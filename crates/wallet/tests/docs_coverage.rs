@@ -414,6 +414,9 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // the five constant header bytes, which are exactly 40 bits and so exactly eight 5-bit
         // characters (`nqtsq5g5`) before the first hash-dependent bit.
         coins::FamilyParams::Nexa => Leading::Forced(format!("{}:nqtsq5g5", coins::NEXA_PREFIX)),
+        // `"a/" ‖ hex(holder id)`: the prefix is a constant, and the first hex digit is a hash
+        // output, so `a/` is all that is forced.
+        coins::FamilyParams::Proxima => Leading::Forced(coins::PROXIMA_PREFIX.to_string()),
         coins::FamilyParams::Decred => shared_leading_characters(
             &base58::encode(&payload_end(
                 &forager_addr::coins::DECRED_P2PKH_VERSION,

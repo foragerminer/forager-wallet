@@ -254,6 +254,8 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         | coins::FamilyParams::Decred
         // Nexa: only the mainnet prefix is modelled.
         | coins::FamilyParams::Nexa
+        // Proxima: one address form on every network.
+        | coins::FamilyParams::Proxima
         | coins::FamilyParams::Ethereum => false,
     }
 }

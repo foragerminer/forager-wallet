@@ -28,8 +28,9 @@ use crate::codec::{base58, bech32, cashaddr, conflux, cryptonote, nock, tari};
 use crate::coins::{
     Family, FamilyParams, COINS, DECRED_P2PKH_VERSION, EPICBOX_VERSION, GROESTLCOIN_HRP,
     GROESTLCOIN_P2PKH_VERSION, GROESTLCOIN_P2PKH_VERSION_TESTNET, NEXA_P2PKT_HEADER, NEXA_PREFIX,
-    NOID_ADDRESS_LEN, NOID_HRP, QUANTUS_SS58_PREFIX, TARI_NETWORK_MAINNET, XELIS_HRP,
-    XELIS_HRP_TESTNET, XELIS_SEPARATOR, ZANO_ADDRESS_PREFIX, ZANO_AUDITABLE_ADDRESS_PREFIX,
+    NOID_ADDRESS_LEN, NOID_HRP, PROXIMA_HEX_LEN, PROXIMA_PREFIX, QUANTUS_SS58_PREFIX,
+    TARI_NETWORK_MAINNET, XELIS_HRP, XELIS_HRP_TESTNET, XELIS_SEPARATOR, ZANO_ADDRESS_PREFIX,
+    ZANO_AUDITABLE_ADDRESS_PREFIX,
 };
 
 /// Characters in a Warthog address: 24 bytes (`hash160(20) ‖ checksum(4)`), two nibbles each.
@@ -153,6 +154,21 @@ pub fn detect_family(addr: &str) -> Option<Family> {
             && decoded.payload.starts_with(&NEXA_P2PKT_HEADER[1..])
         {
             return Some(Family::Nexa);
+        }
+    }
+
+    // 2a''. Proxima: `a/` and 64 lowercase hex characters, the holder id of a signature lock. There
+    //     is no checksum, so shape is all there is to check: the prefix, the exact length and the
+    //     lowercase hex alphabet, which is how the node prints one. The `sigLock/` and `a(0x..)`
+    //     spellings of the same bytes are not claimed. The derivation side is `forager-wallet`'s
+    //     `families/proxima.rs`.
+    if let Some(hex) = a.strip_prefix(PROXIMA_PREFIX) {
+        if hex.len() == PROXIMA_HEX_LEN
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Some(Family::Proxima);
         }
     }
 
@@ -428,6 +444,7 @@ pub fn family_name(f: Family) -> &'static str {
         Family::Qrl => "QRL (Q + hex, XMSS)",
         Family::Decred => "Decred (base58, BLAKE-256 checksum)",
         Family::Nexa => "Nexa (nexa: CashAddr, P2PKT)",
+        Family::Proxima => "Proxima (a/ + holder id hex, no checksum)",
     }
 }
 
@@ -2587,5 +2604,41 @@ mod tests {
         let d = crate::codec::cashaddr::decode(a).unwrap();
         let kaspa = crate::codec::cashaddr::encode("kaspa", d.version, &d.payload);
         assert_ne!(detect_family(&kaspa), Some(Family::Nexa));
+    }
+
+    /// Proxima holder-id addresses: the pair published in the reference repository's tutorial, and
+    /// a second one from its notes. The derivation side is `forager-wallet`'s `families/proxima.rs`.
+    const PROXIMA_VECTORS: [&str; 2] = [
+        "a/fb03128a43df116e1dcb372e436171f4c61c12ee54f0fd4d0652e56cf9323aa2",
+        "a/ee95436cf419d68be04170c543532f4ae04fc9692edf23dbb1be900328d67246",
+    ];
+
+    #[test]
+    fn detects_proxima() {
+        for a in PROXIMA_VECTORS {
+            assert_eq!(a.len(), 66);
+            assert_eq!(detect_family(a), Some(Family::Proxima), "{a}");
+            assert_eq!(check(a, Family::Proxima), Verdict::Ok, "{a}");
+        }
+    }
+
+    #[test]
+    fn a_malformed_proxima_address_is_not_classified() {
+        let a = PROXIMA_VECTORS[0];
+        // Uppercase hex, one short, one long, another spelling of the same bytes, a non-hex digit.
+        assert_ne!(
+            detect_family(&a.to_ascii_uppercase()),
+            Some(Family::Proxima)
+        );
+        assert_ne!(detect_family(&a[..65]), Some(Family::Proxima));
+        assert_ne!(detect_family(&format!("{a}0")), Some(Family::Proxima));
+        assert_ne!(
+            detect_family(&format!("sigLock/{}", &a[2..])),
+            Some(Family::Proxima)
+        );
+        assert_ne!(
+            detect_family(&format!("a/{}g", &a[2..65])),
+            Some(Family::Proxima)
+        );
     }
 }

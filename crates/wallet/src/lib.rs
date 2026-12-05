@@ -247,6 +247,12 @@ pub fn address_from_secret_kind(
             families::noid::parse_master_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
         return Ok(noid_wallet(&spec, &master));
     }
+    // A Proxima secret is an Ed25519 seed: any 32 bytes, so no range applies. The key store's
+    // 64-byte `seed || public key` form is read too.
+    if spec.family() == Family::Proxima {
+        let seed = families::proxima::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        return Ok(proxima_wallet(&spec, &seed));
+    }
     // A Nockchain master secret key is a scalar of its own curve, range-checked against that
     // curve's order and not secp256k1's.
     if spec.family() == Family::Nock {
@@ -325,6 +331,14 @@ pub fn generate(coin: &str, net: Network) -> Result<Wallet, WalletError> {
         getrandom::fill(&mut master).map_err(|_| WalletError::Entropy)?;
         let w = noid_wallet(&spec, &master);
         zeroize::Zeroize::zeroize(&mut master);
+        return Ok(w);
+    }
+    if spec.family() == Family::Proxima {
+        // 32 uniform bytes, as the key store draws an Ed25519 seed. No rejection sampling.
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).map_err(|_| WalletError::Entropy)?;
+        let w = proxima_wallet(&spec, &seed);
+        zeroize::Zeroize::zeroize(&mut seed);
         return Ok(w);
     }
     if spec.family() == Family::Nock {
@@ -454,6 +468,18 @@ fn noid_wallet(spec: &coins::CoinSpec, master: &[u8; 32]) -> Wallet {
         privkey: *master,
         secret_hex: hexbytes::encode(master),
         secret_std: SecretStd::RawHex(hexbytes::encode(master)),
+    }
+}
+
+/// Assemble the [`Wallet`] for a Proxima Ed25519 seed, as the 64 lowercase hex characters of the
+/// seed. Proxima addresses are network-agnostic, so there is no `net`.
+fn proxima_wallet(spec: &coins::CoinSpec, seed: &[u8; 32]) -> Wallet {
+    Wallet {
+        coin: spec.ticker,
+        address: families::proxima::address(seed),
+        privkey: *seed,
+        secret_hex: hexbytes::encode(seed),
+        secret_std: SecretStd::RawHex(hexbytes::encode(seed)),
     }
 }
 
@@ -700,6 +726,9 @@ pub(crate) fn dispatch(
         // `noid_wallet`) so that a master secret outside the secp256k1 range still derives; this
         // arm keeps `dispatch` total and agrees with them byte for byte.
         coins::FamilyParams::Noid => families::noid::address(priv32),
+        // Proxima likewise: the input bytes are the Ed25519 seed, `d` is unused, and the public
+        // entry points route around this arm (see `proxima_wallet`).
+        coins::FamilyParams::Proxima => families::proxima::address(priv32),
         // Quantus likewise: the input bytes are the ML-DSA-87 seed, and `d` is unused.
         coins::FamilyParams::Quantus => families::quantus::address(priv32),
         // Nockchain: the input bytes are the master secret key, range-checked against the Cheetah
@@ -2746,5 +2775,37 @@ mod tests {
         );
         let g = generate("nexa", Network::Mainnet).unwrap();
         assert_eq!(detect_family(&g.address), Some(Family::Nexa));
+    }
+
+    /// Proxima through the public seam: RFC 8032 test 1 as the seed, the 128-hex key-store form of
+    /// the same key, and the all-zero and all-0xff seeds (valid, and outside secp256k1's range).
+    #[test]
+    fn proxima_seed_through_the_public_seam() {
+        const SEED: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        const PUB: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        let w = address_from_secret("prox", SEED, Network::Mainnet).unwrap();
+        assert_eq!(w.coin, "prox");
+        assert_eq!(w.secret_hex, SEED);
+        assert_eq!(detect_family(&w.address), Some(Family::Proxima));
+        assert_eq!(check(&w.address, Family::Proxima), Verdict::Ok);
+        let ks = address_from_secret("prox", &format!("{SEED}{PUB}"), Network::Mainnet).unwrap();
+        assert_eq!(ks.address, w.address);
+        assert_eq!(
+            address_from_secret("prox", SEED, Network::Testnet)
+                .unwrap()
+                .address,
+            w.address
+        );
+        for seed in ["0".repeat(64), "f".repeat(64)] {
+            let z = address_from_secret("prox", &seed, Network::Mainnet).unwrap();
+            assert_eq!(detect_family(&z.address), Some(Family::Proxima));
+        }
+        assert_eq!(
+            address_from_secret("prox", &"0".repeat(63), Network::Mainnet).err(),
+            Some(WalletError::BadPrivKeyHex)
+        );
+        let g = generate("prox", Network::Mainnet).unwrap();
+        let again = address_from_secret("prox", &g.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, g.address);
     }
 }

@@ -128,6 +128,7 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `qrl` | QRL | QRL | `Q010500…` | — |
 | `dcr` | Decred | Decred | `Ds…` | — |
 | `nexa` | Nexa | Nexa (P2PKT, CashAddr) | `nexa:nqtsq5g5…` | — |
+| `prox` | Proxima | Proxima (a/ holder id) | `a/…` | — |
 | `sugar` | Sugarchain | SegWit v0 | `sugar1q…` | — |
 | `advc` | AdventureCoin | SegWit v0 | `advc1q…` | — |
 | `mgpc` | Magpiecoin | SegWit v0 | `mgpc1q…` | — |
@@ -372,6 +373,17 @@ These rows need a word of explanation:
   `src/cashaddrenc.h`, and the known-answer tests of `nexa/libnexa-ts@5cbf6a3f` (a WIF and a public
   key, each with its address). **Not checked:** importing a printed WIF into a Nexa wallet, and a
   live pool payout.
+- **`prox`** — Proxima. The address is `a/` and the 64 lowercase hex characters of
+  `BLAKE2b-256(0x00 ‖ Ed25519 public key)` (the holder id of a signature lock, `0x00` being the
+  Ed25519 type byte), 66 characters with **no checksum**: a mistyped address is still well-formed
+  and its funds are lost. The secret is the 32-byte RFC 8032 seed; `restore` also reads the 64-byte
+  `seed ‖ public key` form Proxima's key store writes, and refuses one whose second half is not the
+  seed's public key. Network-agnostic. Source, facts and vectors only (MIT):
+  `lunfardo314/proxima@5c1817c6` `ledger/lock_signature.go`, `ledger/base/tx_signature.go` and
+  `ledger/constraints_serde.go`. The known answers are a public key and holder id that the
+  repository's own tutorial prints, and RFC 8032 test 1 for the seed-to-key step. Liveness: the
+  repository was active on 2026-12-02, but no explorer or pool was reachable, so the chain is not
+  independently confirmed. **Not checked:** importing a printed seed into a Proxima wallet.
 - **`qu`, `pinch`** — Ethereum's address and key, unchanged (plain EIP-55, no chain-specific
   checksum). Quinvium is chain id 52401 and Pinch is 5261646; neither is a parameter here, because
   an Ethereum address is the same on every chain. The vectors are Ethereum's own (privkey 1 gives

@@ -11,6 +11,7 @@ pub(crate) mod nexa;
 pub(crate) mod nock;
 pub(crate) mod noid;
 pub mod p2pkh;
+pub(crate) mod proxima;
 pub(crate) mod qrl;
 pub(crate) mod quai;
 pub(crate) mod quantus;
