@@ -54,3 +54,32 @@ Copyright (c) 2013-2016 The btcsuite developers, Copyright (c) 2015-2025 The Dec
 Permission to use, copy, modify, and distribute this software for any purpose with or without fee
 is hereby granted, provided that the above copyright notice and this permission notice appear in
 all copies.
+
+crates/wallet/src/families/nexa.rs and the Nexa known-answer tests use facts and test vectors
+from Nexa, https://gitlab.com/nexa/nexa and https://github.com/nexa/libnexa-ts, licensed under the
+MIT licence. The code is written from those projects' published constants and vectors, not copied.
+
+crates/wallet/src/families/core.rs and the Core known-answer test use facts and one test vector from
+Core Coin, https://github.com/core-coin/go-core, whose licence is the CORE License. Only facts (the
+address layout, the prefix, one key and address pair) were taken; no source file was copied, and the
+Ed448 and checksum code is this repository's own, written from RFC 8032 and ISO 13616.
+
+crates/wallet/src/families/midstate.rs, crates/addr/src/codec/midstate.rs and the Midstate known-answer
+tests use facts and vectors from Midstate, https://github.com/ciphernom/midstate (commit 68514c84),
+whose licence is GPL-3.0. Only facts were taken (the derivation chain, domain strings, constants,
+the address layout) and the vectors were produced by running the official wallet in a container;
+no source file was copied or ported. The BLAKE3 code is this repository's own, written from the
+published BLAKE3 specification and checked against the official crate.
+
+crates/wallet/src/families/ironfish.rs and the Iron Fish known-answer test use facts and two test
+vectors from Iron Fish, https://github.com/iron-fish/ironfish, whose licence is MPL-2.0. Only facts
+(constants, personalization strings, vectors) were taken; no source file was copied or ported, and
+the Jubjub arithmetic and BLAKE2s are this repository's own.
+
+crates/wallet/src/families/snap.rs and the Snap known-answer test use facts and a test vector from
+Snap Coin, https://github.com/snap-coin/snap-coin, licensed under MIT OR Apache-2.0 (used here under
+Apache-2.0). The code is written from that project's published encoding and vector, not copied.
+
+crates/wallet/src/families/proxima.rs and the Proxima known-answer tests use facts and a test vector
+from Proxima, https://github.com/lunfardo314/proxima, licensed under the MIT licence. The code is
+written from that project's published constants and vector, not copied.

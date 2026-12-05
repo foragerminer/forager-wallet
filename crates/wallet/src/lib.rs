@@ -31,6 +31,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bip39;
+mod blake2s;
 pub mod cli;
 mod curves;
 mod families;
@@ -247,6 +248,41 @@ pub fn address_from_secret_kind(
             families::noid::parse_master_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
         return Ok(noid_wallet(&spec, &master));
     }
+    // A Proxima secret is an Ed25519 seed: any 32 bytes, so no range applies. The key store's
+    // 64-byte `seed || public key` form is read too.
+    if spec.family() == Family::Proxima {
+        let seed = families::proxima::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        return Ok(proxima_wallet(&spec, &seed));
+    }
+    // A Midstate secret is the entropy of a 24-word phrase (64 hex), with an optional `@height`.
+    if spec.family() == Family::Midstate {
+        let (entropy, height) =
+            families::midstate::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        let phrase = bip39::entropy_to_phrase(&*entropy)
+            .map_err(|e| WalletError::BadMnemonic(e.to_string()))?;
+        return midstate_wallet(&spec, &phrase, height);
+    }
+    // A Core private key is a 57-byte Ed448 key, 114 hex characters.
+    if spec.family() == Family::Core {
+        let sk = families::core::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        return Ok(core_wallet(&spec, &sk));
+    }
+    // An Iron Fish spending key is any 32 bytes, written as 64 hex.
+    if spec.family() == Family::IronFish {
+        let sk = families::ironfish::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        return ironfish_wallet(&spec, &sk);
+    }
+    // A Snap secret is an Ed25519 seed, as 64 hex characters or as Snap's own base-36 text.
+    if spec.family() == Family::Snap {
+        let seed = families::snap::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        return Ok(snap_wallet(&spec, &seed));
+    }
+    // A NEB seed is any 32 bytes: an RFC 8032 Ed25519 seed has no range, and the official wallet
+    // applies no check, so none applies here either.
+    if spec.family() == Family::Neb {
+        let seed = families::neb::parse_seed(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        return Ok(neb_wallet(&spec, &seed));
+    }
     // A Nockchain master secret key is a scalar of its own curve, range-checked against that
     // curve's order and not secp256k1's.
     if spec.family() == Family::Nock {
@@ -325,6 +361,61 @@ pub fn generate(coin: &str, net: Network) -> Result<Wallet, WalletError> {
         getrandom::fill(&mut master).map_err(|_| WalletError::Entropy)?;
         let w = noid_wallet(&spec, &master);
         zeroize::Zeroize::zeroize(&mut master);
+        return Ok(w);
+    }
+    if spec.family() == Family::Proxima {
+        // 32 uniform bytes, as the key store draws an Ed25519 seed. No rejection sampling.
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).map_err(|_| WalletError::Entropy)?;
+        let w = proxima_wallet(&spec, &seed);
+        zeroize::Zeroize::zeroize(&mut seed);
+        return Ok(w);
+    }
+    if spec.family() == Family::Midstate {
+        // 256 bits of entropy become a 24-word BIP39 phrase, which the official wallet imports.
+        let mut entropy = [0u8; 32];
+        getrandom::fill(&mut entropy).map_err(|_| WalletError::Entropy)?;
+        let phrase = bip39::entropy_to_phrase(&entropy);
+        zeroize::Zeroize::zeroize(&mut entropy);
+        let phrase = phrase.map_err(|e| WalletError::BadMnemonic(e.to_string()))?;
+        return midstate_wallet(&spec, &phrase, families::midstate::DEFAULT_HEIGHT);
+    }
+    if spec.family() == Family::Core {
+        // 57 uniform bytes, as an Ed448 private key is drawn. No rejection sampling.
+        let mut sk = [0u8; curves::ed448::KEY_LEN];
+        getrandom::fill(&mut sk).map_err(|_| WalletError::Entropy)?;
+        let w = core_wallet(&spec, &sk);
+        zeroize::Zeroize::zeroize(&mut sk);
+        return Ok(w);
+    }
+    if spec.family() == Family::IronFish {
+        // 32 uniform bytes, as Iron Fish draws a spending key. A key whose incoming view key is
+        // zero has probability about 2^-251; draw again rather than report it.
+        loop {
+            let mut sk = [0u8; 32];
+            getrandom::fill(&mut sk).map_err(|_| WalletError::Entropy)?;
+            let w = ironfish_wallet(&spec, &sk);
+            zeroize::Zeroize::zeroize(&mut sk);
+            if let Ok(w) = w {
+                return Ok(w);
+            }
+        }
+    }
+    if spec.family() == Family::Snap {
+        // 32 uniform bytes, as Snap draws an Ed25519 seed. No rejection sampling.
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).map_err(|_| WalletError::Entropy)?;
+        let w = snap_wallet(&spec, &seed);
+        zeroize::Zeroize::zeroize(&mut seed);
+        return Ok(w);
+    }
+    if spec.family() == Family::Neb {
+        // 32 uniform bytes, as the official wallet draws a seed. No rejection sampling: every
+        // Ed25519 seed is valid.
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).map_err(|_| WalletError::Entropy)?;
+        let w = neb_wallet(&spec, &seed);
+        zeroize::Zeroize::zeroize(&mut seed);
         return Ok(w);
     }
     if spec.family() == Family::Nock {
@@ -457,6 +548,96 @@ fn noid_wallet(spec: &coins::CoinSpec, master: &[u8; 32]) -> Wallet {
     }
 }
 
+/// Assemble the [`Wallet`] for a Proxima Ed25519 seed, as the 64 lowercase hex characters of the
+/// seed. Proxima addresses are network-agnostic, so there is no `net`.
+fn proxima_wallet(spec: &coins::CoinSpec, seed: &[u8; 32]) -> Wallet {
+    Wallet {
+        coin: spec.ticker,
+        address: families::proxima::address(seed),
+        privkey: *seed,
+        secret_hex: hexbytes::encode(seed),
+        secret_std: SecretStd::RawHex(hexbytes::encode(seed)),
+    }
+}
+
+/// Assemble the [`Wallet`] for a Midstate phrase: the address of MSS tree 0 at `height`, the way the
+/// official wallet's `restore` and `generate-mss` derive it. The secret is the phrase. The tree
+/// takes about a minute of CPU time at the default height, so call this once.
+fn midstate_wallet(
+    spec: &coins::CoinSpec,
+    phrase: &str,
+    height: u32,
+) -> Result<Wallet, WalletError> {
+    let master = families::midstate::master_seed(phrase)
+        .map_err(|e| WalletError::BadMnemonic(e.to_string()))?;
+    let entropy =
+        bip39::phrase_to_entropy(phrase).map_err(|e| WalletError::BadMnemonic(e.to_string()))?;
+    let mut privkey = [0u8; 32];
+    if entropy.len() == 32 {
+        privkey.copy_from_slice(&entropy);
+    }
+    Ok(Wallet {
+        coin: spec.ticker,
+        address: families::midstate::address(&master, 0, height),
+        privkey,
+        secret_hex: hexbytes::encode(&entropy),
+        secret_std: SecretStd::Mnemonic(phrase.split_whitespace().collect::<Vec<_>>().join(" ")),
+    })
+}
+
+/// Assemble the [`Wallet`] for a Core Ed448 private key, as its 114 lowercase hex characters. The
+/// key is 57 bytes, which [`Wallet::privkey`] cannot hold, so that field is zero and
+/// [`Wallet::secret_hex`] is the secret (as for Tari, whose seed is shorter). Core addresses are
+/// network-agnostic here: the `cb` prefix is mainnet, and no other network is modelled.
+fn core_wallet(spec: &coins::CoinSpec, sk: &[u8; curves::ed448::KEY_LEN]) -> Wallet {
+    Wallet {
+        coin: spec.ticker,
+        address: families::core::address(sk),
+        privkey: [0u8; 32],
+        secret_hex: hexbytes::encode(sk),
+        secret_std: SecretStd::RawHex(hexbytes::encode(sk)),
+    }
+}
+
+/// Assemble the [`Wallet`] for an Iron Fish spending key, as the 64 lowercase hex characters the
+/// official wallet exports. Iron Fish addresses are network-agnostic, so there is no `net`. Fails
+/// only for the one key whose incoming view key is zero, which no honest generator produces.
+fn ironfish_wallet(spec: &coins::CoinSpec, sk: &[u8; 32]) -> Result<Wallet, WalletError> {
+    let addr = families::ironfish::address_bytes(sk).ok_or(WalletError::PrivKeyOutOfRange)?;
+    Ok(Wallet {
+        coin: spec.ticker,
+        address: hexbytes::encode(&addr),
+        privkey: *sk,
+        secret_hex: hexbytes::encode(sk),
+        secret_std: SecretStd::RawHex(hexbytes::encode(sk)),
+    })
+}
+
+/// Assemble the [`Wallet`] for a Snap Ed25519 seed, as the 64 lowercase hex characters of the
+/// seed. Snap writes the same key in base 36, which the CLI prints. Snap addresses are
+/// network-agnostic, so there is no `net`.
+fn snap_wallet(spec: &coins::CoinSpec, seed: &[u8; 32]) -> Wallet {
+    Wallet {
+        coin: spec.ticker,
+        address: families::snap::address(seed),
+        privkey: *seed,
+        secret_hex: hexbytes::encode(seed),
+        secret_std: SecretStd::RawHex(hexbytes::encode(seed)),
+    }
+}
+
+/// Assemble the [`Wallet`] for a NEB seed: the 32-byte Ed25519 seed as the 64 lowercase hex
+/// characters the official wallet imports. NEB addresses are network-agnostic, so there is no `net`.
+fn neb_wallet(spec: &coins::CoinSpec, seed: &[u8; 32]) -> Wallet {
+    Wallet {
+        coin: spec.ticker,
+        address: families::neb::address(seed),
+        privkey: *seed,
+        secret_hex: hexbytes::encode(seed),
+        secret_std: SecretStd::RawHex(hexbytes::encode(seed)),
+    }
+}
+
 /// Derive the payout [`Wallet`] of a wallet restored from a bare phrase.
 ///
 /// For Nockchain the phrase is BIP39 (12 to 24 words, empty passphrase, the official wallet's
@@ -487,6 +668,11 @@ pub fn address_from_mnemonic(coin: &str, phrase: &str) -> Result<Wallet, WalletE
             .collect::<Vec<_>>()
             .join(" ");
         return Ok(tari_wallet(&spec, &seed.entropy, Some(canonical)));
+    }
+    // A Midstate phrase is BIP39 (the official wallet takes any valid length), and the address is
+    // the first MSS tree at the official default height.
+    if spec.family() == Family::Midstate {
+        return midstate_wallet(&spec, phrase, families::midstate::DEFAULT_HEIGHT);
     }
     if spec.family() != Family::Nock {
         return Err(WalletError::BadMnemonic(format!(
@@ -700,6 +886,18 @@ pub(crate) fn dispatch(
         // `noid_wallet`) so that a master secret outside the secp256k1 range still derives; this
         // arm keeps `dispatch` total and agrees with them byte for byte.
         coins::FamilyParams::Noid => families::noid::address(priv32),
+        // Proxima likewise: the input bytes are the Ed25519 seed, `d` is unused, and the public
+        // entry points route around this arm (see `proxima_wallet`).
+        coins::FamilyParams::Proxima => families::proxima::address(priv32),
+        // Iron Fish likewise: the input bytes are the spending key, `d` is unused, and the public
+        // entry points route around this arm (see `ironfish_wallet`).
+        coins::FamilyParams::IronFish => families::ironfish::address(priv32),
+        // Snap likewise: the input bytes are the Ed25519 seed, `d` is unused, and the public entry
+        // points route around this arm (see `snap_wallet`).
+        coins::FamilyParams::Snap => families::snap::address(priv32),
+        // NEB likewise: the input bytes are the Ed25519 seed, `d` is unused, and the public entry
+        // points route around this arm (see `neb_wallet`). It agrees with them byte for byte.
+        coins::FamilyParams::Neb => families::neb::address(priv32),
         // Quantus likewise: the input bytes are the ML-DSA-87 seed, and `d` is unused.
         coins::FamilyParams::Quantus => families::quantus::address(priv32),
         // Nockchain: the input bytes are the master secret key, range-checked against the Cheetah
@@ -714,6 +912,12 @@ pub(crate) fn dispatch(
         // Tari: the secret is 16 bytes of seed entropy, not a 32-byte key, so no 32-byte input
         // has a Tari address. `address_from_secret_kind` and `generate` route Tari before here.
         coins::FamilyParams::Tari => return Err(WalletError::BadTariEntropy),
+        // Core's key is 57 bytes and Midstate's secret is a phrase, so neither can arrive as
+        // `priv32`; the public entry points route around this arm (see `core_wallet` and
+        // `midstate_wallet`).
+        coins::FamilyParams::Core | coins::FamilyParams::Midstate => {
+            return Err(WalletError::BadPrivKeyHex)
+        }
         // QRL: the secret is a 51-byte extended seed, so no 32-byte input has a QRL address.
         // `address_from_secret_kind` and `generate` route QRL before here.
         coins::FamilyParams::Qrl => return Err(WalletError::BadQrlSeed),
@@ -733,6 +937,18 @@ pub(crate) fn dispatch(
             return Ok((
                 families::decred::address(d),
                 SecretStd::Wif(families::decred::wif(priv32)),
+                *priv32,
+            ));
+        }
+
+        // Nexa: mainnet only. The WIF carries its own version byte (35), so the arm returns early.
+        coins::FamilyParams::Nexa => {
+            if net == Network::Testnet {
+                return Err(WalletError::UnsupportedTestnet);
+            }
+            return Ok((
+                families::nexa::address(d),
+                SecretStd::Wif(families::nexa::wif(priv32)),
                 *priv32,
             ));
         }
@@ -1198,6 +1414,7 @@ mod tests {
             ("noid:", "noid"),
             ("quantus:", "quan"),
             ("xelis:", "xel"),
+            ("neb:", "neb"),
             ("groestlcoin:", "grs"),
         ] {
             let t = address_from_secret(token, PRIV1, Network::Mainnet).unwrap();
@@ -1552,6 +1769,36 @@ mod tests {
                 "L1JRPTaJj5C4b9W5GFtRG2Gvo1n8EGatNiz",
                 "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
             ),
+            (
+                "urx",
+                "UYfHWYACeLNLknfstJkzoNvUvQxhMqow4w",
+                "2mxZrwKo6qzehDADdujiZ68qzDQq22FixJUZiTA8tk3YPUVYWdgM",
+            ),
+            (
+                "krgn",
+                "KHtQs3JaKBiBwpTtKf6feVfPSp3131uG3M",
+                "XBHddvWWiMu3nZhhpTXBQWJMmdz5JNKJD85b9fgKAckCT2coW3Y4",
+            ),
+            (
+                "vips",
+                "VMLVUkkn4hJ6Pex3w9RdmdU4BRUarszhHH",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                "pepew",
+                "PKGSi8HTQzLx89rkZrRrVkPFjrcSC55NP9",
+                "XBHddvWWiMu3nZhhpTXBQWJMmdz5JNKJD85b9fgKAckCT2coW3Y4",
+            ),
+            (
+                "juno",
+                "t1UYsZVJkLPeMjxEtACvSxfWuNmddpWfxzs",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                "yda",
+                "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
         ] {
             let w = address_from_secret(ticker, PRIV1, Network::Mainnet).unwrap();
             assert_eq!(w.address, address, "{ticker}");
@@ -1602,6 +1849,54 @@ mod tests {
                 "LVuDpNCSSj6pQ7t9Pv6d6sUkLKoqDEVUnJ",
                 "T33ydQRKp4FCW5LCLLUB7deioUMoveiwekdwUwyfRDeGZm76aUjV",
             ),
+            (
+                "sugar",
+                "sugar1qw508d6qejxtdg4y5r3zarvary0c5xw7kjjlkp2",
+                "SXyGazfm6S3xfcySmD6QNkZYmtfysC2jvc",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                "advc",
+                "advc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgv5ylw",
+                "AST9CekEhDWuxHPynRmeyjg5biNFSijvb3",
+                "KCKZKrKeXuguredV2KYqvQducSiEgUMR2Ld2pscePrhYeDYFHX5t",
+            ),
+            (
+                "mgpc",
+                "mgpc1qw508d6qejxtdg4y5r3zarvary0c5xw7ku8f2z9",
+                "Mhv2mh6JaGVSrRJQUB6aZFJ7DqafF638qD",
+                "YDM3e42owSK1cBo5gzHRyixmWgPe9JDPMDSW4r6yby2BRM1XYTbV",
+            ),
+            (
+                "mwc",
+                "mwc1qw508d6qejxtdg4y5r3zarvary0c5xw7ksv33l9",
+                "9ESLFKrNZg8HVyyiiAmhXMriiCbRK8FVhb",
+                "KCKZKrKeXuguredV2KYqvQducSiEgUMR2Ld2pscePrhYeDYFHX5t",
+            ),
+            (
+                "cpu",
+                "cpu1qw508d6qejxtdg4y5r3zarvary0c5xw7kdd9rr0",
+                "CT9A8CEgF7qJ3T6QuXSFQN31kEexxxa2oX",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                "lync",
+                "lc1qw508d6qejxtdg4y5r3zarvary0c5xw7kxflmtz",
+                "2dLmQxZe2WHHnWjpFwx3uJC75Q9jHRDnqBm",
+                "Ke4T3LQM4NSKnCfngYjXJvvNMkKCBjAbWfVRWEevsHxgVD9XQvN5",
+            ),
+            (
+                "mbc",
+                "mbc1qw508d6qejxtdg4y5r3zarvary0c5xw7ktef2l2",
+                "BeTx9ye6pkuYQapErgmcS7VSVE95Wwkeiz",
+                "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
+            ),
+            (
+                "bcbo",
+                "bb1qw508d6qejxtdg4y5r3zarvary0c5xw7kzhnxsh",
+                "BF8MAsLp7aSfb9g9qGSHwzDerit8nAZAJX",
+                "PdiUUh8dnXB36B2XcbPdodUX5Ujoj2VDubJwcW1V8DJu69XHZWGg",
+            ),
         ] {
             let w = address_from_secret(ticker, PRIV1, Network::Mainnet).unwrap();
             assert_eq!(w.address, bech, "{ticker}");
@@ -1632,6 +1927,20 @@ mod tests {
         );
         assert_eq!(w.address.len(), 98);
         assert!(address_from_secret("opca", PRIV1, Network::Testnet).is_err());
+    }
+
+    /// QU (Quinvium) and PINCH use Ethereum's address unchanged, so privkey=1 gives the address
+    /// every Ethereum tool prints for it (the EIP-55 form of
+    /// `7e5f4552091a69125d5dfcb7b8c2659029395bdf`). Neither chain has a network parameter to model.
+    #[test]
+    fn qu_and_pinch_are_ethereum_addresses() {
+        for ticker in ["qu", "pinch"] {
+            let w = address_from_secret(ticker, PRIV1, Network::Mainnet).unwrap();
+            assert_eq!(
+                w.address, "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf",
+                "{ticker}"
+            );
+        }
     }
 
     /// RVN P2PKH for privkey=1.
@@ -1823,6 +2132,60 @@ mod tests {
         let (addr, _, canon) = dispatch(&spec, &d, &priv32, Network::Mainnet, false).unwrap();
         assert_eq!(addr, ADDR);
         assert_eq!(canon, priv32);
+    }
+
+    /// NEB through the public seam: RFC 8032 test 1 as the seed, the address the official
+    /// `neb-wallet` v1.0.9 prints for it. The all-zero and all-0xff seeds are valid and outside the
+    /// secp256k1 range, so they pin the routing around that check.
+    #[test]
+    fn neb_seed_through_the_public_seam() {
+        const SEED: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        const ADDR: &str = "neb1dscsgyng73ckp8re7hedhnpcujj2kt6dg9ssnf8qnl84plg0qp3qltgsvu";
+        let w = address_from_secret("neb", SEED, Network::Mainnet).unwrap();
+        assert_eq!(w.address, ADDR);
+        assert_eq!(w.coin, "neb");
+        assert_eq!(w.secret_hex, SEED);
+        match &w.secret_std {
+            SecretStd::RawHex(s) => assert_eq!(s, SEED),
+            _ => panic!("expected SecretStd::RawHex"),
+        }
+        // Network-agnostic.
+        let t = address_from_secret("neb", SEED, Network::Testnet).unwrap();
+        assert_eq!(t.address, ADDR);
+        assert_eq!(
+            address_from_secret("neb", &"0".repeat(64), Network::Mainnet)
+                .unwrap()
+                .address,
+            "neb128cnvkkajp7rmjh2mrawjr872kgzvwpysdmmfhgak5qmz92543rqcacfxq"
+        );
+        assert_eq!(
+            address_from_secret("neb", &"f".repeat(64), Network::Mainnet)
+                .unwrap()
+                .address,
+            "neb1sraf6hdwkxsr6z9juqmx3zzkfl5gzzypguyl3kwqt59eq6fc4e3sypfqm9"
+        );
+        assert_eq!(
+            address_from_secret("neb", &"0".repeat(63), Network::Mainnet).err(),
+            Some(WalletError::BadPrivKeyHex)
+        );
+        // `dispatch`'s arm agrees with the routed path.
+        let priv32 = hex32(SEED);
+        let d = curves::secp256k1::scalar_in_range(&priv32).unwrap();
+        let spec = *coins::lookup("neb").unwrap();
+        let (addr, _, canon) = dispatch(&spec, &d, &priv32, Network::Mainnet, false).unwrap();
+        assert_eq!(addr, ADDR);
+        assert_eq!(canon, priv32);
+    }
+
+    #[test]
+    fn neb_generate_round_trips() {
+        let w = generate("neb", Network::Mainnet).unwrap();
+        assert!(w.address.starts_with("neb1"), "{}", w.address);
+        assert_eq!(w.address.len(), 62);
+        assert_eq!(w.secret_hex.len(), 64);
+        let again = address_from_secret("neb", &w.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, w.address);
+        assert_eq!(detect_family(&w.address), Some(Family::Neb));
     }
 
     /// The all-zero master secret is a valid Parano1d wallet (the official import takes any 64 hex
@@ -2620,5 +2983,174 @@ mod tests {
             w.address, w2.address,
             "re-deriving from the printed canonical key must give the same address"
         );
+    }
+
+    /// Nexa through the public seam: the WIF and address of `libnexa-ts@5cbf6a3f`'s own test, in
+    /// both directions, with detection and the mainnet-only rule.
+    #[test]
+    fn nexa_wif_and_address_through_the_public_seam() {
+        const WIF: &str = "6Bsmpv2bukMy3hbFUbBUvv54TjG7SVFuyezv62Nu62voVRGWYghC";
+        const ADDR: &str = "nexa:nqtsq5g5ka5ta9v3ad0a844zs2yd2n4ckq760lc4eyl9mrq2";
+        let w = address_from_secret("nexa", WIF, Network::Mainnet).unwrap();
+        assert_eq!(w.address, ADDR);
+        assert_eq!(w.secret_std, SecretStd::Wif(WIF.to_string()));
+        assert_eq!(detect_family(&w.address), Some(Family::Nexa));
+        assert_eq!(check(&w.address, Family::Nexa), Verdict::Ok);
+        // The hex of the same key restores the same wallet.
+        let again = address_from_secret("nexa", &w.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, ADDR);
+        assert_eq!(
+            address_from_secret("nexa", PRIV1, Network::Testnet).err(),
+            Some(WalletError::UnsupportedTestnet)
+        );
+        let g = generate("nexa", Network::Mainnet).unwrap();
+        assert_eq!(detect_family(&g.address), Some(Family::Nexa));
+    }
+
+    /// Proxima through the public seam: RFC 8032 test 1 as the seed, the 128-hex key-store form of
+    /// the same key, and the all-zero and all-0xff seeds (valid, and outside secp256k1's range).
+    #[test]
+    fn proxima_seed_through_the_public_seam() {
+        const SEED: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        const PUB: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        let w = address_from_secret("prox", SEED, Network::Mainnet).unwrap();
+        assert_eq!(w.coin, "prox");
+        assert_eq!(w.secret_hex, SEED);
+        assert_eq!(detect_family(&w.address), Some(Family::Proxima));
+        assert_eq!(check(&w.address, Family::Proxima), Verdict::Ok);
+        let ks = address_from_secret("prox", &format!("{SEED}{PUB}"), Network::Mainnet).unwrap();
+        assert_eq!(ks.address, w.address);
+        assert_eq!(
+            address_from_secret("prox", SEED, Network::Testnet)
+                .unwrap()
+                .address,
+            w.address
+        );
+        for seed in ["0".repeat(64), "f".repeat(64)] {
+            let z = address_from_secret("prox", &seed, Network::Mainnet).unwrap();
+            assert_eq!(detect_family(&z.address), Some(Family::Proxima));
+        }
+        assert_eq!(
+            address_from_secret("prox", &"0".repeat(63), Network::Mainnet).err(),
+            Some(WalletError::BadPrivKeyHex)
+        );
+        let g = generate("prox", Network::Mainnet).unwrap();
+        let again = address_from_secret("prox", &g.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, g.address);
+    }
+
+    /// Snap through the public seam: RFC 8032 test 1 as the seed, in hex and in Snap's base-36 text,
+    /// and every generated address detected as Snap.
+    #[test]
+    fn snap_seed_through_the_public_seam() {
+        const SEED: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        let w = address_from_secret("snap", SEED, Network::Mainnet).unwrap();
+        assert_eq!(w.coin, "snap");
+        assert_eq!(w.secret_hex, SEED);
+        assert_eq!(detect_family(&w.address), Some(Family::Snap));
+        let text = families::snap::private_key_text(&hexbytes::hex32(SEED));
+        let again = address_from_secret("snap", &text, Network::Mainnet).unwrap();
+        assert_eq!(again.address, w.address);
+        assert_eq!(
+            address_from_secret("snap", "", Network::Mainnet).err(),
+            Some(WalletError::BadPrivKeyHex)
+        );
+        // Detection finds every generated address, short ones aside (about one key in thirty).
+        let mut found = 0;
+        for i in 1u32..=40 {
+            let g = address_from_secret("snap", &format!("{i:064x}"), Network::Mainnet).unwrap();
+            if detect_family(&g.address) == Some(Family::Snap) {
+                found += 1;
+            }
+        }
+        assert!(
+            found >= 36,
+            "only {found} of 40 generated addresses were detected"
+        );
+        let g = generate("snap", Network::Mainnet).unwrap();
+        let g2 = address_from_secret("snap", &g.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(g2.address, g.address);
+    }
+
+    /// Iron Fish through the public seam: the first fixture of the reference repository's
+    /// `json.test.ts`, with detection.
+    #[test]
+    fn ironfish_spending_key_through_the_public_seam() {
+        const SK: &str = "9e02be4c932ebc09c1eba0273a0ea41344615097222a5fb8a8787fba0db1a8fa";
+        const ADDR: &str = "471325ab136b883fe3dacff0f288153a9669dd4bae3d73b6578b33722a3bd22c";
+        let w = address_from_secret("iron", SK, Network::Mainnet).unwrap();
+        assert_eq!(w.coin, "iron");
+        assert_eq!(w.address, ADDR);
+        assert_eq!(w.secret_hex, SK);
+        assert_eq!(detect_family(&w.address), Some(Family::IronFish));
+        assert_eq!(check(&w.address, Family::IronFish), Verdict::Ok);
+        assert_eq!(
+            address_from_secret("iron", &SK[..62], Network::Mainnet).err(),
+            Some(WalletError::BadPrivKeyHex)
+        );
+        let g = generate("iron", Network::Mainnet).unwrap();
+        let again = address_from_secret("iron", &g.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, g.address);
+        assert_eq!(g.address.len(), 64);
+    }
+
+    /// Core through the public seam: the `go-core` test key, with detection, and a generated key
+    /// that round-trips.
+    #[test]
+    fn core_private_key_through_the_public_seam() {
+        const SK: &str = "69bb68c3a00a0cd9cbf2cab316476228c758329bbfe0b1759e8634694a9497af\
+                          ea05bcbf24e2aa0627eac4240484bb71de646a9296872a3c0e";
+        let w = address_from_secret("xcb", SK, Network::Mainnet).unwrap();
+        assert_eq!(w.coin, "xcb");
+        assert_eq!(w.address, "cb82a5fd22b9bee8b8ab877c86e0a2c21765e1d5bfc5");
+        assert_eq!(w.secret_hex, SK);
+        assert_eq!(detect_family(&w.address), Some(Family::Core));
+        assert_eq!(check(&w.address, Family::Core), Verdict::Ok);
+        assert_eq!(
+            address_from_secret("xcb", &SK[..112], Network::Mainnet).err(),
+            Some(WalletError::BadPrivKeyHex)
+        );
+        let g = generate("xcb", Network::Mainnet).unwrap();
+        assert_eq!(g.secret_hex.len(), 114);
+        let again = address_from_secret("xcb", &g.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, g.address);
+        assert_eq!(detect_family(&g.address), Some(Family::Core));
+    }
+
+    /// Midstate through the public seam, at a small tree so it runs in milliseconds: the secret is the
+    /// entropy of the BIP39 test phrase `legal winner ... title` (0x7f x 32) at height 2, and the
+    /// address is the one the official wallet derives from that phrase. The default height (10) is
+    /// pinned by the ignored test in `families/midstate.rs`.
+    #[test]
+    fn midstate_secret_through_the_public_seam() {
+        let entropy = "7f".repeat(32);
+        let w = address_from_secret("mds", &format!("{entropy}@2"), Network::Mainnet).unwrap();
+        assert_eq!(w.coin, "mds");
+        assert_eq!(
+            w.address,
+            "c9300942abee66f7017f836dc69321681cc58cf1bc46ad28d7876cde2b0f5a5a3119f702"
+        );
+        assert_eq!(w.secret_hex, entropy);
+        assert_eq!(detect_family(&w.address), Some(Family::Midstate));
+        assert_eq!(check(&w.address, Family::Midstate), Verdict::Ok);
+        match &w.secret_std {
+            SecretStd::Mnemonic(p) => {
+                assert!(p.starts_with("legal winner thank year") && p.ends_with("worth title"));
+            }
+            other => panic!("expected a mnemonic, got {other:?}"),
+        }
+        for bad in [
+            &entropy[..62],
+            "not-hex",
+            &format!("{entropy}@0"),
+            &format!("{entropy}@21"),
+        ] {
+            assert_eq!(
+                address_from_secret("mds", bad, Network::Mainnet).err(),
+                Some(WalletError::BadPrivKeyHex),
+                "{bad}"
+            );
+        }
+        assert!(address_from_mnemonic("mds", "not a phrase").is_err());
     }
 }

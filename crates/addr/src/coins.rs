@@ -74,6 +74,9 @@ pub enum Family {
     /// the Pedersen blinding generator. Type `0x00` is a normal address (63 characters, `xel:` on
     /// mainnet, `xet:` on testnet); type `0x01` carries extra data after it.
     Xelis,
+    /// Neural Engine Byte (NEB): `bech32m("neb", BLAKE3(ed25519 public key))`, with a 32-byte
+    /// payload and **no** witness version. 62 characters, `neb1…`, network-agnostic.
+    Neb,
     /// Tari (XTM): the dual address `network ‖ features ‖ view key ‖ spend key ‖ [payment id] ‖
     /// DammSum`, both keys compressed Ristretto255 points, written as three separately base58-encoded
     /// parts (the network byte, the features byte, the rest). See [`crate::codec::tari`]. A mainnet
@@ -95,6 +98,27 @@ pub enum Family {
     /// rounds), the version is two bytes, and only the mainnet ECDSA-secp256k1 pay-to-pubkey-hash
     /// form is modelled.
     Decred,
+    /// Nexa (NEXA): a CashAddr-style `nexa:` address (the Kaspa checksum, bech32's alphabet) whose
+    /// payload is the script-template form of a pay-to-public-key-template output,
+    /// `0x98 ‖ 0x17 ‖ 0x00 ‖ 0x51 ‖ 0x14 ‖ HASH160(0x21 ‖ compressed_pubkey)`. 53 characters
+    /// opening `nexa:nqtsq5g5`. Only that single-key form is modelled.
+    Nexa,
+    /// Proxima (PROX): `a/` and the 64 lowercase hex characters of `BLAKE2b-256(0x00 ‖ ed25519
+    /// public key)`, the holder id of a signature lock. No checksum and no network prefix, 66
+    /// characters in all.
+    Proxima,
+    /// Snap Coin (SNAP): the 32-byte Ed25519 public key as a lowercase base-36 integer, 49 or 50
+    /// characters for all but about one key in thirty. No prefix and **no checksum**.
+    Snap,
+    /// Iron Fish (IRON): the 32-byte Jubjub encoding of `ivk · P` as 64 lowercase hex characters.
+    /// No diversifier, no prefix and **no checksum**.
+    IronFish,
+    /// Core Coin (XCB): `cb`, two ICAN check digits and the last 20 bytes of the SHA3-256 of an
+    /// Ed448 public key, 44 lowercase hex characters in all.
+    Core,
+    /// Midstate (MDS): the BLAKE3 hash of a spending script and a four-byte BLAKE3 checksum, 72
+    /// lowercase hex characters. The payout wallet is a reusable MSS address.
+    Midstate,
 }
 
 /// Zano's normal-address network prefix, `0xc5` (`Zx…`): `CURRENCY_PUBLIC_ADDRESS_BASE58_PREFIX`
@@ -172,6 +196,34 @@ pub const DECRED_WIF_VERSION: [u8; 2] = [0x22, 0xde];
 /// The signature-type byte of an ECDSA secp256k1 key in a Decred WIF (`dcrec.STEcdsaSecp256k1`).
 pub const DECRED_WIF_SIG_ECDSA: u8 = 0;
 
+/// Network prefix of a Nexa mainnet address: `strNetworkID` and `cashaddrPrefix` in
+/// `gitlab.com/nexa/nexa` `src/chainparams.cpp`.
+pub const NEXA_PREFIX: &str = "nexa";
+
+/// The first payload bytes of a Nexa pay-to-public-key-template address, before the 20-byte key
+/// hash: the address type `0x98` (script template, `19 << 3`), the length `0x17` of the
+/// serialised template script, `OP_0` (no group), `OP_1` (the well-known template id of a
+/// single-key spend) and the `0x14` push of the 20-byte hash. Source: `src/cashaddrenc.cpp` and
+/// `src/script/standard.cpp` of the same repository, and the vectors in `nexa/libnexa-ts`.
+pub const NEXA_P2PKT_HEADER: [u8; 5] = [0x98, 0x17, 0x00, 0x51, 0x14];
+
+/// The `a/` that opens a Proxima address, the "address" form of a signature-lock holder id:
+/// `lunfardo314/proxima` `ledger/constraints_serde.go`.
+pub const PROXIMA_PREFIX: &str = "a/";
+
+/// Hex characters of a Proxima holder id, a 32-byte BLAKE2b-256 digest.
+pub const PROXIMA_HEX_LEN: usize = 64;
+
+/// The two lengths of a Snap address that all but about one key in thirty has: 32 bytes written in
+/// base 36 need 49 or 50 characters unless the key's leading byte is small.
+pub const SNAP_ADDRESS_LENS: [usize; 2] = [49, 50];
+
+/// Hex characters of an Iron Fish public address, a 32-byte Jubjub point encoding.
+pub const IRONFISH_ADDRESS_HEX_LEN: usize = 64;
+
+/// WIF version byte of a Nexa mainnet private key (`SECRET_KEY`, 35), which opens `6`.
+pub const NEXA_WIF_VERSION: u8 = 35;
+
 /// Human-readable part of a Parano1d (NOID) address. The reference node has exactly one, and uses it
 /// on every network: `ignotusnemo/parano1d@52938433` `noid_poseidon2b/src/primitives.rs`
 /// `ADDRESS_HRP`.
@@ -187,6 +239,13 @@ pub const EPICBOX_DEFAULT_DOMAIN: &str = "epicbox.epiccash.com";
 
 /// Payload bytes in a Parano1d (NOID) address: one Poseidon2b digest, two GF(2^128) lanes.
 pub const NOID_ADDRESS_LEN: usize = 32;
+
+/// Human-readable part of a Neural Engine Byte (NEB) address. There is one, on every network:
+/// `SilasEigen/neb@v1.0.9` `node/crates/neb-wallet/src/address.rs`.
+pub const NEB_HRP: &str = "neb";
+
+/// Payload bytes in a NEB address: the lock, `BLAKE3(public key)`.
+pub const NEB_ADDRESS_LEN: usize = 32;
 
 /// Per-coin parameters that parameterise the address-derivation algorithm.
 ///
@@ -320,6 +379,9 @@ pub enum FamilyParams {
     /// Xelis has no per-coin parameters: the HRPs are the protocol constants [`XELIS_HRP`] and
     /// [`XELIS_HRP_TESTNET`].
     Xelis,
+    /// NEB has no per-coin parameters: the HRP is the protocol constant [`NEB_HRP`] on every
+    /// network.
+    Neb,
     /// Tari has no per-coin parameters: the network byte is the protocol constant
     /// [`TARI_NETWORK_MAINNET`].
     Tari,
@@ -347,6 +409,21 @@ pub enum FamilyParams {
     /// Decred has no per-coin parameters: the version bytes are the protocol constant
     /// `[0x07, 0x3f]`, and only mainnet is supported.
     Decred,
+    /// Nexa has no per-coin parameters: the prefix and the template header are protocol constants
+    /// ([`NEXA_PREFIX`], [`NEXA_P2PKT_HEADER`]), and only mainnet is supported.
+    Nexa,
+    /// Proxima has no per-coin parameters: the `a/` prefix is a protocol constant
+    /// ([`PROXIMA_PREFIX`]) and the address has no network field.
+    Proxima,
+    /// Snap has no per-coin parameters: the address is the public key in base 36 on every network.
+    Snap,
+    /// Iron Fish has no per-coin parameters: one address form on every network.
+    IronFish,
+    /// Core has no per-coin parameters: the `cb` prefix is the mainnet network prefix, and no
+    /// other network is modelled.
+    Core,
+    /// Midstate has no per-coin parameters: one address form on every network.
+    Midstate,
 }
 
 impl FamilyParams {
@@ -371,10 +448,17 @@ impl FamilyParams {
             FamilyParams::Quantus => Family::Quantus,
             FamilyParams::Nock => Family::Nock,
             FamilyParams::Xelis => Family::Xelis,
+            FamilyParams::Neb => Family::Neb,
             FamilyParams::Tari => Family::Tari,
             FamilyParams::Zano => Family::Zano,
             FamilyParams::Qrl => Family::Qrl,
             FamilyParams::Decred => Family::Decred,
+            FamilyParams::Nexa => Family::Nexa,
+            FamilyParams::Proxima => Family::Proxima,
+            FamilyParams::Snap => Family::Snap,
+            FamilyParams::IronFish => Family::IronFish,
+            FamilyParams::Core => Family::Core,
+            FamilyParams::Midstate => Family::Midstate,
         }
     }
 
@@ -1048,6 +1132,49 @@ pub static COINS: &[CoinSpec] = &[
             network_byte_testnet: None,
         },
     },
+    // RYO (Ryo Currency, CryptoNight-GPU): a CryptoNote coin. The standard address prefix is
+    // 0x2ce192 = 2941330, rendering `RYoL…`. Source: ryo-currency/ryo-currency@185dd1fa33ba88c88bb22df9069ad368c0f9a27e
+    // src/cryptonote_config.h L287-295 (long `RYoL`, integrated `RYoN`, subaddress `RYoS`; the
+    // short `RYoK` form carries one key and is not minted). The repo's own
+    // tests/unit_tests/base58.cpp L455-463 pins a spend||view key pair to a `RYoL…` address, and
+    // `validate.rs` and `lib.rs` reproduce it. Testnet is not modelled.
+    CoinSpec {
+        ticker: "ryo",
+        name: "Ryo Currency",
+        hd_slip44: None,
+        params: FamilyParams::CryptoNote {
+            network_byte: 0x2c_e192,
+            network_byte_testnet: None,
+        },
+    },
+    // ARQ (Arqma, RandomARQ): Monero's key scheme under prefix 0x2cca = 11466, rendering `ar…`.
+    // Source: arqma/arqma@4b067e8c22d1feeab3f78c848c44fc24a1bcdd0e src/cryptonote_config.h L252
+    // (integrated 0x116bc7 and subaddress 0x6847 are not minted). Its GOV_WALLET_ADDRESS (L264)
+    // and DEV_WALLET_ADDRESS (L265) decode to this prefix with a valid checksum.
+    CoinSpec {
+        ticker: "arq",
+        name: "Arqma",
+        hd_slip44: None,
+        params: FamilyParams::CryptoNote {
+            network_byte: 0x2cca,
+            network_byte_testnet: None,
+        },
+    },
+    // C64 (C64 Chain, RandomWOW): a Wownero-derived chain that keeps Wownero's standard prefix
+    // 4146 = 0x1032, rendering `Wo…`. Source: c64chain-mainnet v1.1.1 (c64chain.com download,
+    // sha256 94b0487f146a1334564918ef00a1d4ba9b8a14aa4d45998807ea81862c705812)
+    // src/cryptonote_config.h L255 (integrated 6810, subaddress 12208 are not minted). Its source
+    // embeds the dev-fund spend and view public keys and the matching address string
+    // (simplewallet.h L56), which `validate.rs` re-encodes.
+    CoinSpec {
+        ticker: "c64",
+        name: "C64 Chain",
+        hd_slip44: None,
+        params: FamilyParams::CryptoNote {
+            network_byte: 4146,
+            network_byte_testnet: None,
+        },
+    },
     // ---- Kaspa family ----
     // Kaspa (KAS): kaspanet/rusty-kaspa crypto/addresses/src/lib.rs (Prefix enum).
     CoinSpec {
@@ -1137,6 +1264,27 @@ pub static COINS: &[CoinSpec] = &[
     CoinSpec {
         ticker: "plx",
         name: "Parallax",
+        hd_slip44: None,
+        params: FamilyParams::Ethereum,
+    },
+    // QU (Quinvium, ethash, chain id 52401): a go-ethereum-style chain. Addresses are Ethereum's
+    // 20-byte EIP-55 form with no chain-specific checksum (Lakylife/quinvium@22b9b831,
+    // networks/mainnet.json; the chain answered `eth_chainId` 0xccb1 on 2026-12-05). Its CLI test
+    // uses the Hardhat key whose address is the Ethereum one. No SLIP-44 row, so `hd_slip44: None`.
+    CoinSpec {
+        ticker: "qu",
+        name: "Quinvium",
+        hd_slip44: None,
+        params: FamilyParams::Ethereum,
+    },
+    // PINCH (Pinch, ethash, chain id 5261646 = 0x50494e): a core-geth 1.13.0 patch that touches
+    // only Ethash difficulty and rewards, so the address is Ethereum's plain EIP-55 form
+    // (pinch-core-1.13.0-pinch.6.patch, announced on bitcointalk topic 5598995; the public RPC
+    // answered `eth_chainId` 0x50494e on 2026-12-05). The patch has no licence header and was read
+    // for facts only. No SLIP-44 row, so `hd_slip44: None`.
+    CoinSpec {
+        ticker: "pinch",
+        name: "Pinch",
         hd_slip44: None,
         params: FamilyParams::Ethereum,
     },
@@ -1237,6 +1385,76 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::Decred,
     },
+    // ---- Nexa family ----
+    // Nexa (NEXA, NexaPow): address = cashaddr("nexa", 0x98 ‖ 0x17 ‖ 0x00 ‖ 0x51 ‖ 0x14 ‖
+    // HASH160(0x21 ‖ compressed pubkey)), the pay-to-public-key-template form. WIF = Base58Check
+    // (35 ‖ key ‖ 0x01), opening `6`. Source: gitlab.com/nexa/nexa@11bfbf90 (MIT)
+    // src/chainparams.cpp L648-663 and src/cashaddrenc.h L17-20; vectors from nexa/libnexa-ts@5cbf6a3f
+    // (MIT). Mainnet only. Nexa wallets seed from a BIP39 phrase on m/44'/29223', but this tool does
+    // not derive it (no KAT), so there is no `--hd` row.
+    CoinSpec {
+        ticker: "nexa",
+        name: "Nexa",
+        hd_slip44: None,
+        params: FamilyParams::Nexa,
+    },
+    // ---- Proxima family ----
+    // Proxima (PROX): address = "a/" + hex(BLAKE2b-256(0x00 || ed25519 public key)), the holder id
+    // of a signature lock. The secret is a 32-byte RFC 8032 seed (the key store writes the 64-byte
+    // seed || public key form). Source: lunfardo314/proxima@5c1817c6 (MIT) ledger/lock_signature.go,
+    // ledger/base/tx_signature.go and ledger/constraints_serde.go; the key and holder id of
+    // kb/archive/shipped/hands_on_proxi_script.md pin the hash. No checksum, no network prefix.
+    CoinSpec {
+        ticker: "prox",
+        name: "Proxima",
+        hd_slip44: None,
+        params: FamilyParams::Proxima,
+    },
+    // ---- Snap family ----
+    // Snap Coin (SNAP): address = lowercase base 36 of the 32-byte Ed25519 public key read as a
+    // big-endian integer; the private key is the seed written the same way. No prefix, no checksum.
+    // Source: snap-coin/snap-coin@b4e68eec (MIT OR Apache-2.0) src/crypto/keys.rs, and DEV_WALLET in
+    // src/core/economics.rs against the address its README prints.
+    CoinSpec {
+        ticker: "snap",
+        name: "Snap Coin",
+        hd_slip44: None,
+        params: FamilyParams::Snap,
+    },
+    // ---- Iron Fish family ----
+    // Iron Fish (IRON): Sapling-style Jubjub keys with Iron Fish's personalizations. The address is
+    // the 64-hex encoding of ivk * P, with no diversifier, prefix or checksum; the secret is the
+    // 32-byte spending key as 64 hex. Source: iron-fish/ironfish@c5c3c22b (MPL-2.0, facts and
+    // vectors only) ironfish-rust/src/keys, ironfish-zkp/src/constants.rs and the key fixtures of
+    // ironfish/src/wallet/exporter/encoders/json.test.ts.
+    CoinSpec {
+        ticker: "iron",
+        name: "Iron Fish",
+        hd_slip44: None,
+        params: FamilyParams::IronFish,
+    },
+    // ---- Core family ----
+    // Core Coin (XCB): Ed448 (RFC 8032) keys; address = "cb" + ICAN check digits + the last 20 bytes
+    // of SHA3-256(public key), 44 hex characters. The secret is the 57-byte Ed448 private key
+    // (114 hex). Source: core-coin/go-core common/types.go and crypto/crypto_test.go (facts and
+    // the vector only; the repository's licence is the custom CORE License, so no code was taken).
+    CoinSpec {
+        ticker: "xcb",
+        name: "Core",
+        hd_slip44: None,
+        params: FamilyParams::Core,
+    },
+    // ---- Midstate family ----
+    // Midstate (MDS): the address is the BLAKE3 hash of a pay-to-public-key script over the master
+    // public key of an MSS (Merkle signature) tree, written as 72 hex characters with a four-byte
+    // BLAKE3 checksum. The secret is the 24-word BIP39 phrase of the official wallet. Source:
+    // ciphernom/midstate@68514c84 (GPL-3.0), facts and vectors only.
+    CoinSpec {
+        ticker: "mds",
+        name: "Midstate",
+        hd_slip44: None,
+        params: FamilyParams::Midstate,
+    },
     // ---- Xelis family ----
     // Xelis (XEL): address = bech32 (classic constant) with `:` as the separator, HRP "xel"
     // (testnet "xet"), over `compressed_ristretto(s^-1 * H) ‖ 0x00`. The private key is a
@@ -1248,6 +1466,17 @@ pub static COINS: &[CoinSpec] = &[
         name: "Xelis",
         hd_slip44: None,
         params: FamilyParams::Xelis,
+    },
+    // ---- Neural Engine Byte family ----
+    // Neural Engine Byte (NEB): address = bech32m("neb", BLAKE3(ed25519 public key)), a 32-byte
+    // payload with no witness version. The secret is a 32-byte RFC 8032 Ed25519 seed. Source:
+    // SilasEigen/neb v1.0.9 (Apache-2.0) spec/node.md section 5.2 and
+    // node/crates/neb-wallet/src/{wallet.rs, address.rs}.
+    CoinSpec {
+        ticker: "neb",
+        name: "Neural Engine Byte",
+        hd_slip44: None,
+        params: FamilyParams::Neb,
     },
     // ---- Tari family ----
     // Tari (XTM): dual address `0x00 ‖ features ‖ view_pk ‖ spend_pk ‖ DammSum`, base58 in three
@@ -1454,6 +1683,183 @@ pub static COINS: &[CoinSpec] = &[
             compressed: true,
         },
     },
+    // SUGAR (Sugarchain): sugarchain-project/sugarchain@64bc05cc src/chainparams.cpp L264-270: PUBKEY_ADDRESS 63 (`S…`), SECRET_KEY 128, bech32_hrp "sugar".
+    CoinSpec {
+        ticker: "sugar",
+        name: "Sugarchain",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "sugar",
+            hrp_testnet: None,
+            wif: 0x80,
+            p2pkh_version: &[0x3f],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // ADVC (AdventureCoin): CryptoDevelopmentServices/AdventureCoin@337bb987 chainparams.cpp L153-159: PUBKEY_ADDRESS 23, SECRET_KEY 123, bech32_hrp "advc".
+    CoinSpec {
+        ticker: "advc",
+        name: "AdventureCoin",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "advc",
+            hrp_testnet: None,
+            wif: 0x7b,
+            p2pkh_version: &[0x17],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // MGPC (Magpiecoin): mgpc-lab/MagpieCoin@3de7819f chainparams.cpp L141-147: PUBKEY_ADDRESS 51, SECRET_KEY 211, bech32_hrp "mgpc".
+    CoinSpec {
+        ticker: "mgpc",
+        name: "Magpiecoin",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "mgpc",
+            hrp_testnet: None,
+            wif: 0xd3,
+            p2pkh_version: &[0x33],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // MWC (MinersWorldCoin): Miners-World-Coin-MWC/MinersWorldCoin@de4f341b chainparams.cpp L149-155: PUBKEY_ADDRESS 20, SECRET_KEY 123, bech32_hrp "mwc".
+    //         Not MimbleWimbleCoin, which shares the ticker.
+    CoinSpec {
+        ticker: "mwc",
+        name: "MinersWorldCoin",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "mwc",
+            hrp_testnet: None,
+            wif: 0x7b,
+            p2pkh_version: &[0x14],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // CPU (CPUchain): cpuchain/cpuchain@1c055a90 src/kernel/chainparams.cpp L138-144: PUBKEY_ADDRESS 28, SECRET_KEY 128, bech32_hrp "cpu".
+    CoinSpec {
+        ticker: "cpu",
+        name: "CPUchain",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "cpu",
+            hrp_testnet: None,
+            wif: 0x80,
+            p2pkh_version: &[0x1c],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // LYNC (Lyncoin): lyncoin/lyncoin@c289540d src/kernel/chainparams.cpp L159-165: PUBKEY_ADDRESS 234, SECRET_KEY 126, bech32_hrp "lc".
+    CoinSpec {
+        ticker: "lync",
+        name: "Lyncoin",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "lc",
+            hrp_testnet: None,
+            wif: 0x7e,
+            p2pkh_version: &[0xea],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // MBC (MicroBitcoin): MicroBitcoinOrg/MicroBitcoin@c32b4586 chainparams.cpp L169-175: PUBKEY_ADDRESS 26 (`B…`), SECRET_KEY 128, bech32_hrp "mbc".
+    CoinSpec {
+        ticker: "mbc",
+        name: "MicroBitcoin",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "mbc",
+            hrp_testnet: None,
+            wif: 0x80,
+            p2pkh_version: &[0x1a],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // BCBO (BitcoBoost): Bitcoboost/bitcoboost-core@ea6d71f1 src/kernel/chainparams.cpp L229-235: PUBKEY_ADDRESS 25 (`B…`), SECRET_KEY 153, bech32_hrp "bb".
+    CoinSpec {
+        ticker: "bcbo",
+        name: "BitcoBoost",
+        hd_slip44: None,
+        params: FamilyParams::SegwitV0 {
+            hrp: "bb",
+            hrp_testnet: None,
+            wif: 0x99,
+            p2pkh_version: &[0x19],
+            p2pkh_version_testnet: None,
+        },
+    },
+    // URX (UraniumX): UraniumX/UraniumX@f9d6a23a chainparams.cpp L134-136: PUBKEY_ADDRESS 68, SECRET_KEY 12 (no bech32).
+    CoinSpec {
+        ticker: "urx",
+        name: "UraniumX",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x44],
+            version_testnet: None,
+            wif: 0x0c,
+            compressed: true,
+        },
+    },
+    // KRGN (Kerrigan): kerrigan-network/kerrigan@282e7590 chainparams.cpp L662-666: PUBKEY_ADDRESS 45, SECRET_KEY 204 (the repo's key_tests.cpp still holds Dash's address byte 76 and is not used).
+    CoinSpec {
+        ticker: "krgn",
+        name: "Kerrigan",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x2d],
+            version_testnet: None,
+            wif: 0xcc,
+            compressed: true,
+        },
+    },
+    // VIPS (VIPSTARCOIN): VIPSTARCOIN/VIPSTARCOIN@b33cf2b9 chainparams.cpp L176-178: PUBKEY_ADDRESS 70, SECRET_KEY 128 (no bech32).
+    CoinSpec {
+        ticker: "vips",
+        name: "VIPSTARCOIN",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x46],
+            version_testnet: None,
+            wif: 0x80,
+            compressed: true,
+        },
+    },
+    // PEPEW (Pepepow): MattF42/PePe-core@bc08108c src/chainparams.cpp L202-206: PUBKEY_ADDRESS 55 (`P…`), SECRET_KEY 204; a Dash fork, not Kaspa. Its key_tests.cpp still holds Dash vectors (address byte 76) and is not used.
+    CoinSpec {
+        ticker: "pepew",
+        name: "Pepepow",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x37],
+            version_testnet: None,
+            wif: 0xcc,
+            compressed: true,
+        },
+    },
+    // JUNO (Juno): juno-cash/junocash@484a0613 src/chainparams.cpp L156-160: PUBKEY_ADDRESS {0x1C,0xB8} (`t1…`, as Zcash), SECRET_KEY 0x80. Transparent form only: Juno pays shielded Orchard addresses after the miner moves coins.
+    CoinSpec {
+        ticker: "juno",
+        name: "Juno",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x1c, 0xb8],
+            version_testnet: None,
+            wif: 0x80,
+            compressed: true,
+        },
+    },
+    // YDA (YadaCoin): pdxwebdev/yadacoin@bb39b3b8: python-bitcoinlib P2PKHBitcoinAddress (version 0), WIF 0x80 || key || 0x01 in yadacoin/core/config.py L648-654. Bitcoin's bytes exactly.
+    CoinSpec {
+        ticker: "yda",
+        name: "YadaCoin",
+        hd_slip44: None,
+        params: FamilyParams::P2pkh {
+            version: &[0x00],
+            version_testnet: None,
+            wif: 0x80,
+            compressed: true,
+        },
+    },
     // dgb: deferred until its KATs land.  (vtc landed: it is a SegWit v0 row above, with
     // single-key, --legacy and testnet KATs in the wallet crate and BIP44/84/86 vectors in
     // tests/hd_kat.rs.)
@@ -1654,6 +2060,14 @@ pub static TOKEN_GRAMMAR: &[TokenSyntax] = &[
         caveat: None,
     },
     TokenSyntax {
+        family: "neb",
+        keys: &[],
+        flags: &[],
+        syntax: "neb:",
+        example: "neb:",
+        caveat: None,
+    },
+    TokenSyntax {
         family: "tari",
         keys: &[],
         flags: &[],
@@ -1683,6 +2097,66 @@ pub static TOKEN_GRAMMAR: &[TokenSyntax] = &[
         flags: &[],
         syntax: "groestlcoin:",
         example: "groestlcoin:",
+        caveat: None,
+    },
+    TokenSyntax {
+        family: "nexa",
+        keys: &[],
+        flags: &[],
+        syntax: "nexa:",
+        example: "nexa:",
+        caveat: Some(
+            "Mainnet only, and the single-key `nexa:nqtsq5g5...` form. A Nexa wallet seeds from a
+             BIP39 phrase, which this raw key is not part of.",
+        ),
+    },
+    TokenSyntax {
+        family: "proxima",
+        keys: &[],
+        flags: &[],
+        syntax: "proxima:",
+        example: "proxima:",
+        caveat: Some(
+            "A Proxima address has no checksum: a mistyped address is still well-formed and its\n\
+             funds are lost.",
+        ),
+    },
+    TokenSyntax {
+        family: "snap",
+        keys: &[],
+        flags: &[],
+        syntax: "snap:",
+        example: "snap:",
+        caveat: Some(
+            "A Snap address has no checksum: a mistyped address is still well-formed and its\n\
+             funds are lost.",
+        ),
+    },
+    TokenSyntax {
+        family: "ironfish",
+        keys: &[],
+        flags: &[],
+        syntax: "ironfish:",
+        example: "ironfish:",
+        caveat: Some(
+            "An Iron Fish address has no checksum: a mistyped address is still well-formed and its\n\
+             funds are lost.",
+        ),
+    },
+    TokenSyntax {
+        family: "core",
+        keys: &[],
+        flags: &[],
+        syntax: "core:",
+        example: "core:",
+        caveat: None,
+    },
+    TokenSyntax {
+        family: "midstate",
+        keys: &[],
+        flags: &[],
+        syntax: "midstate:",
+        example: "midstate:",
         caveat: None,
     },
     TokenSyntax {
@@ -1827,11 +2301,18 @@ pub fn parse_token(token: &str) -> Result<CoinSpec, String> {
         "quantus" => FamilyParams::Quantus,
         "nock" => FamilyParams::Nock,
         "xelis" => FamilyParams::Xelis,
+        "neb" => FamilyParams::Neb,
         "tari" => FamilyParams::Tari,
         "groestlcoin" => FamilyParams::Groestlcoin,
         "quai" => FamilyParams::Quai,
         "zano" => FamilyParams::Zano,
         "decred" => FamilyParams::Decred,
+        "nexa" => FamilyParams::Nexa,
+        "proxima" => FamilyParams::Proxima,
+        "snap" => FamilyParams::Snap,
+        "ironfish" => FamilyParams::IronFish,
+        "core" => FamilyParams::Core,
+        "midstate" => FamilyParams::Midstate,
         // Unreachable while `TOKEN_GRAMMAR` and this match list the same families — the lookup above
         // already rejected any name the grammar does not carry.  Report it instead of panicking, so a
         // grammar row added without an arm here degrades to a clear message; the
@@ -2227,10 +2708,17 @@ mod tests {
                 FamilyParams::Quantus => Family::Quantus,
                 FamilyParams::Nock => Family::Nock,
                 FamilyParams::Xelis => Family::Xelis,
+                FamilyParams::Neb => Family::Neb,
                 FamilyParams::Tari => Family::Tari,
                 FamilyParams::Zano => Family::Zano,
                 FamilyParams::Qrl => Family::Qrl,
                 FamilyParams::Decred => Family::Decred,
+                FamilyParams::Nexa => Family::Nexa,
+                FamilyParams::Proxima => Family::Proxima,
+                FamilyParams::Snap => Family::Snap,
+                FamilyParams::IronFish => Family::IronFish,
+                FamilyParams::Core => Family::Core,
+                FamilyParams::Midstate => Family::Midstate,
             };
             assert_eq!(spec.family(), expected, "{}", spec.ticker);
         }

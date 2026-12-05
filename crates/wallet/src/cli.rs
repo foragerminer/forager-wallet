@@ -121,7 +121,10 @@ pub fn run(args: &[String]) -> Result<(), CliError> {
                     .as_deref()
                     .and_then(|c| crate::resolve_spec(c).ok())
                     .is_some_and(|s| {
-                        matches!(s.family(), Family::Nock | Family::Tari | Family::Zano)
+                        matches!(
+                            s.family(),
+                            Family::Nock | Family::Tari | Family::Zano | Family::Midstate
+                        )
                     }) =>
         {
             cmd_restore_phrase(args, coin.as_deref().unwrap_or_default())
@@ -142,6 +145,12 @@ pub fn run(args: &[String]) -> Result<(), CliError> {
 }
 
 fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), CliError> {
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Midstate) {
+        eprintln!(
+            "Building the Midstate MSS tree (1.2 billion hashes at the default height): this
+takes from several seconds to a few minutes."
+        );
+    }
     // Generate a fresh key from OS entropy (always uses the non-legacy address path).
     let fresh = crate::generate(coin, net).map_err(|e| err(e.to_string()))?;
     // For --legacy, re-derive the P2PKH address form from the same key material.
@@ -261,6 +270,65 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("Mimblewimble slates exchanged through epicbox, so receiving needs software");
         println!("that holds this key and speaks epicbox. Confirm with the pool before mining.");
     }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Midstate) {
+        println!();
+        println!("This is a Midstate MSS address: a REUSABLE hash-based address (tree height 10,");
+        println!(
+            "1024 one-time signatures, tree 0 of the wallet). The secret is the 24-word BIP39"
+        );
+        println!("phrase above, as the official wallet reads it.");
+        println!(
+            "MSS is STATEFUL. Each spend uses one of the 1024 leaves, and a leaf must never sign"
+        );
+        println!(
+            "twice. This tool only makes the address. The official wallet (ciphernom/midstate)"
+        );
+        println!("must hold the key and track the leaf counter: restore the phrase there with");
+        println!("`midstate wallet restore`, on a fully synced node. Before each signature the");
+        println!("wallet asks its node for the leaves already used, and it does not sign without");
+        println!("one. Keep one live copy: retire the old copy before a restore, and never sign");
+        println!("from two copies. The network does not yet reject a reused leaf.");
+        println!("Before mining, restore the phrase in the official wallet and confirm that its");
+        println!("MSS address (tree 0, height 10) is this one.");
+    }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Core) {
+        println!();
+        println!("The raw key is the 57-byte Ed448 private key of a Core wallet (114 hex");
+        println!("characters). Core wallets import the private key in this form. Before mining,");
+        println!("import the key and confirm that the wallet shows the same address.");
+    }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::IronFish) {
+        println!();
+        println!("The raw key is the 32-byte spending key of an Iron Fish wallet. An Iron Fish");
+        println!("address has no checksum, so a mistyped one is still well-formed and its funds");
+        println!("are lost. Before mining, import the key into an Iron Fish wallet and confirm");
+        println!("that it shows the same address.");
+    }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Snap) {
+        println!();
+        println!("The raw key is the 32-byte Ed25519 seed of a Snap wallet. Snap writes the same");
+        println!("key in base 36, which `restore` takes as well:");
+        if let Some(seed) = crate::families::snap::parse_secret(&w.secret_hex) {
+            println!("  {}", crate::families::snap::private_key_text(&seed));
+        }
+        println!("A Snap address has no checksum, so a mistyped one is still well-formed and its");
+        println!("funds are lost. Before mining, import the key into a Snap wallet and confirm");
+        println!("that it shows the same address.");
+    }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Proxima) {
+        println!();
+        println!("The raw key is the 32-byte Ed25519 seed of a Proxima wallet. Proxima's own key");
+        println!("store writes the 64-byte form, the seed followed by the public key; `restore`");
+        println!("takes either. A Proxima address has no checksum, so a mistyped one is still");
+        println!("well-formed and its funds are lost. Before mining, import the key into a");
+        println!("Proxima wallet and confirm that it shows the same address.");
+    }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Nexa) {
+        println!();
+        println!("The WIF (starts with 6) imports into a Nexa wallet as a single key. A Nexa");
+        println!("wallet seeds from a BIP39 phrase, which this key is not part of. Before mining");
+        println!("to the address, import the WIF and confirm the wallet shows the same address.");
+    }
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Decred) {
         println!();
         println!("The WIF (Pm...) imports into a Decred wallet as a single key, for example with");
@@ -287,6 +355,14 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("--restore-deterministic-wallet and confirm that `wallet_info` shows this");
         println!("address as \"Carrot Address\". The view key above is the legacy one: it");
         println!("watches the SaLv address of the same key (`--legacy`), not this one.");
+    }
+
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Neb) {
+        println!();
+        println!("The raw key is the 32-byte Ed25519 seed of a Neural Engine Byte wallet. The");
+        println!("official wallet restores it: `neb-wallet --wallet wallet.txt import <hex>`,");
+        println!("then `neb-wallet --wallet wallet.txt address` prints the address above.");
+        println!("Before mining, confirm that it matches.");
     }
 
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Nock) {
@@ -602,10 +678,17 @@ fn family_label(family: Family) -> &'static str {
         Family::Quantus => "Quantus (SS58 189, Poseidon2 of ML-DSA-87 key)",
         Family::Nock => "Nockchain (base58 v1 payee hash, Tip5; no checksum)",
         Family::Xelis => "Xelis (bech32 xel:, Ristretto255)",
+        Family::Neb => "Neural Engine Byte (bech32m neb1, BLAKE3 of Ed25519 key)",
         Family::Tari => "Tari (base58 dual address, CipherSeed)",
         Family::Qrl => "QRL (Q + hex, XMSS hexseed; stateful key)",
         Family::Zano => "Zano (Zx, 26-word seed phrase)",
         Family::Decred => "Decred (Base58Check, BLAKE-256, two-byte version)",
+        Family::Nexa => "Nexa (nexa: CashAddr, pay-to-public-key-template)",
+        Family::Proxima => "Proxima (a/ + BLAKE2b-256 holder id, Ed25519; no checksum)",
+        Family::Snap => "Snap Coin (base-36 Ed25519 public key; no checksum)",
+        Family::IronFish => "Iron Fish (64 hex Jubjub point; no checksum)",
+        Family::Core => "Core (cb + ICAN checksum + SHA3-256 of an Ed448 key)",
+        Family::Midstate => "Midstate (72 hex: BLAKE3 script hash + checksum; MSS, BLAKE3)",
     }
 }
 
@@ -664,6 +747,14 @@ mod tests {
     }
 
     #[test]
+    fn new_and_restore_neb() {
+        assert!(run(&argv(&["new", "--coin", "neb"])).is_ok());
+        let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        assert!(run(&argv(&["restore", seed, "--coin", "neb"])).is_ok());
+        assert!(run(&argv(&["restore", "not-hex", "--coin", "neb"])).is_err());
+    }
+
+    #[test]
     fn new_and_restore_nock() {
         assert!(run(&argv(&["new", "--coin", "nock"])).is_ok());
         let phrase = "ranch matter impact bright candy cattle quarter boost concert toilet wedding identify belt monitor honey suggest cherry cereal ribbon screen cabbage push urban glove";
@@ -692,6 +783,75 @@ mod tests {
         .is_err());
         // Nockchain is not an HD coin.
         assert!(run(&argv(&["new", "--hd", "--coin", "nock"])).is_err());
+    }
+
+    /// Midstate's default tree is 1.2 billion hashes, so the CLI is exercised at a small height
+    /// (the entropy of the BIP39 test phrase `legal winner ... title`). The full path is the ignored
+    /// test below.
+    #[test]
+    fn restore_midstate_at_a_small_height() {
+        let entropy = "7f".repeat(32);
+        assert!(run(&argv(&[
+            "restore",
+            &format!("{entropy}@2"),
+            "--coin",
+            "mds"
+        ]))
+        .is_ok());
+        assert!(run(&argv(&["restore", "not-hex", "--coin", "mds"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "mds"])).is_err());
+    }
+
+    #[test]
+    #[ignore = "builds a height-10 MSS tree, 1.2 billion hashes"]
+    fn new_midstate_at_the_default_height() {
+        assert!(run(&argv(&["new", "--coin", "mds"])).is_ok());
+    }
+
+    #[test]
+    fn new_and_restore_core() {
+        assert!(run(&argv(&["new", "--coin", "xcb"])).is_ok());
+        let sk = "69bb68c3a00a0cd9cbf2cab316476228c758329bbfe0b1759e8634694a9497afea05bcbf24e2aa0627eac4240484bb71de646a9296872a3c0e";
+        assert!(run(&argv(&["restore", sk, "--coin", "xcb"])).is_ok());
+        assert!(run(&argv(&["restore", "not-hex", "--coin", "xcb"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "xcb"])).is_err());
+    }
+
+    #[test]
+    fn new_and_restore_ironfish() {
+        assert!(run(&argv(&["new", "--coin", "iron"])).is_ok());
+        let sk = "9e02be4c932ebc09c1eba0273a0ea41344615097222a5fb8a8787fba0db1a8fa";
+        assert!(run(&argv(&["restore", sk, "--coin", "iron"])).is_ok());
+        assert!(run(&argv(&["restore", "not-hex", "--coin", "iron"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "iron"])).is_err());
+    }
+
+    #[test]
+    fn new_and_restore_snap() {
+        assert!(run(&argv(&["new", "--coin", "snap"])).is_ok());
+        let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        assert!(run(&argv(&["restore", seed, "--coin", "snap"])).is_ok());
+        assert!(run(&argv(&["restore", "ABC", "--coin", "snap"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "snap"])).is_err());
+    }
+
+    #[test]
+    fn new_and_restore_proxima() {
+        assert!(run(&argv(&["new", "--coin", "prox"])).is_ok());
+        let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        assert!(run(&argv(&["restore", seed, "--coin", "prox"])).is_ok());
+        assert!(run(&argv(&["restore", "not-hex", "--coin", "prox"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "prox"])).is_err());
+    }
+
+    #[test]
+    fn new_and_restore_nexa() {
+        assert!(run(&argv(&["new", "--coin", "nexa"])).is_ok());
+        let wif = "6Bsmpv2bukMy3hbFUbBUvv54TjG7SVFuyezv62Nu62voVRGWYghC";
+        assert!(run(&argv(&["restore", wif, "--coin", "nexa"])).is_ok());
+        assert!(run(&argv(&["restore", "not-hex", "--coin", "nexa"])).is_err());
+        assert!(run(&argv(&["new", "--coin", "nexa", "--testnet"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "nexa"])).is_err());
     }
 
     #[test]

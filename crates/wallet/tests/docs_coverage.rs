@@ -151,11 +151,22 @@ fn mint(ticker: &str, secret: &str) -> String {
     const QUAI_KEY: &str = "1fc6218883bef255c4a260ad754511db8ffa0fd9053c8ccfd7f9675682fc9233";
     // A QRL secret is a 51-byte hexseed: the generator's own descriptor, then the 32-byte key
     // padded to the 48-byte seed.
-    let qrl;
+    let (qrl, core, mds);
     let secret = match coins::lookup(ticker) {
         Some(s) if s.family() == Family::Qrl => {
             qrl = format!("010500{secret}{}", "0".repeat(32));
             &qrl
+        }
+        // A Core secret is a 57-byte Ed448 key, so the 32-byte key is padded to 57 bytes.
+        Some(s) if s.family() == Family::Core => {
+            core = format!("{secret}{}", "0".repeat(50));
+            &core
+        }
+        // A Midstate secret is the entropy of a phrase, and its default tree is 1.2 billion hashes, so
+        // a Midstate row mints from a tree of height 1 (two leaves).
+        Some(s) if s.family() == Family::Midstate => {
+            mds = format!("{secret}@1");
+            &mds
         }
         Some(s) if s.family() == Family::Tari => &secret[secret.len() - 32..],
         Some(s) if matches!(s.params, coins::FamilyParams::Quai) => QUAI_KEY,
@@ -294,6 +305,13 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // bytes)`. The checksum is a function of the hash rather than free, so bracketing it as
         // free only widens the bracket — safe in the direction that matters, see
         // `shared_leading_characters`.
+        //
+        // A version that opens with a zero byte is decided without the bracket: base58 writes
+        // each leading zero byte of the payload as the character `1` (Bitcoin's own `1…` form), so
+        // `1` opens every address whatever the key is.
+        coins::FamilyParams::P2pkh { version, .. } if version[0] == 0x00 => {
+            Leading::Forced("1".to_string())
+        }
         coins::FamilyParams::P2pkh { version, .. } => shared_leading_characters(
             &base58::encode(&payload_end(version, 0x00, HASH160 + CHECKSUM)),
             &base58::encode(&payload_end(version, 0xff, HASH160 + CHECKSUM)),
@@ -382,6 +400,9 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // account id (every sample in the KAT, and the published addresses, open `qz`).
         coins::FamilyParams::Quantus => Leading::Forced("qz".to_string()),
         coins::FamilyParams::Noid => Leading::Forced(format!("{}1", coins::NOID_HRP)),
+        // `bech32m("neb", lock)`, no witness version: the HRP and separator, then the lock's 5-bit
+        // groups, which are hash-dependent. `neb1` is all that is forced.
+        coins::FamilyParams::Neb => Leading::Forced(format!("{}1", coins::NEB_HRP)),
         // `bech32(hrp, ':', key ‖ 0x00)`: the HRP and the `:` separator, then the 5-bit groups of a
         // compressed Ristretto255 key. Its first byte's top five bits are key-dependent (only the
         // lowest bit of byte 0 and the top bit of byte 31 are fixed by the encoding), so `xel:` is
@@ -403,6 +424,29 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // `base58(0x07 0x3f ‖ 20 free bytes ‖ 4 checksum bytes)`: the same bracketing as P2PKH with
         // a two-byte version. The BLAKE-256 checksum is a function of the hash rather than free,
         // so bracketing it as free only widens the bracket. The ends encode to `Ds…` at both.
+        // `cashaddr("nexa", 0x98 ‖ 0x17 ‖ 0x00 ‖ 0x51 ‖ 0x14 ‖ hash)`: the prefix, the colon, then
+        // the five constant header bytes, which are exactly 40 bits and so exactly eight 5-bit
+        // characters (`nqtsq5g5`) before the first hash-dependent bit.
+        coins::FamilyParams::Nexa => Leading::Forced(format!("{}:nqtsq5g5", coins::NEXA_PREFIX)),
+        // `"a/" ‖ hex(holder id)`: the prefix is a constant, and the first hex digit is a hash
+        // output, so `a/` is all that is forced.
+        coins::FamilyParams::Proxima => Leading::Forced(coins::PROXIMA_PREFIX.to_string()),
+        // Lowercase base 36 of the public key as an integer: the leading digit depends on the key
+        // (and the string can be shorter for a small key), so nothing is forced and nothing is
+        // documented. See `UNDECIDED_BY_ANALYSIS`.
+        coins::FamilyParams::Snap => Leading::Undecided(
+            "a base-36 integer of a free 32-byte key has no fixed lead".to_string(),
+        ),
+        // 64 hex characters of a Jubjub point encoding: every character is hash-dependent.
+        // 72 hex characters of a script hash and a checksum: nothing forces the first one.
+        coins::FamilyParams::Midstate => Leading::Undecided(
+            "a hex-encoded script hash has no fixed lead".to_string(),
+        ),
+        coins::FamilyParams::IronFish => Leading::Undecided(
+            "a hex-encoded curve point of a free key has no fixed lead".to_string(),
+        ),
+        // `"cb"` then two check digits then hex: the prefix is forced, and the digits are not.
+        coins::FamilyParams::Core => Leading::Forced(forager_addr::codec::core::PREFIX.to_string()),
         coins::FamilyParams::Decred => shared_leading_characters(
             &base58::encode(&payload_end(
                 &forager_addr::coins::DECRED_P2PKH_VERSION,

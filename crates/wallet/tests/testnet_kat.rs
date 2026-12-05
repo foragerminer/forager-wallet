@@ -239,6 +239,7 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         | coins::FamilyParams::Warthog
         | coins::FamilyParams::Epic
         | coins::FamilyParams::Noid
+        | coins::FamilyParams::Neb
         | coins::FamilyParams::Quantus
         | coins::FamilyParams::Nock
         // Tari: only the mainnet network byte is modelled.
@@ -252,6 +253,18 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         // QRL: one address form on every network.
         | coins::FamilyParams::Qrl
         | coins::FamilyParams::Decred
+        // Nexa: only the mainnet prefix is modelled.
+        | coins::FamilyParams::Nexa
+        // Proxima: one address form on every network.
+        | coins::FamilyParams::Proxima
+        // Snap: one address form on every network.
+        | coins::FamilyParams::Snap
+        // Iron Fish: one address form on every network.
+        | coins::FamilyParams::IronFish
+        // Midstate: one address form on every network.
+        | coins::FamilyParams::Midstate
+        // Core: one address form (the mainnet `cb` prefix); no other network is modelled.
+        | coins::FamilyParams::Core
         | coins::FamilyParams::Ethereum => false,
     }
 }

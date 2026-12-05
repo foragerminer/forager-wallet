@@ -28,6 +28,7 @@ Run `forager-wallet list` for the live table — this file documents it, and a t
 | Quantus | SS58 (prefix 189) of Poseidon2(ML-DSA-87 public key) | ML-DSA-87 (FIPS 204) |
 | Nockchain | base58 of the Tip5 digest of the master public key (v1 payee hash), no version byte, **no checksum** | Cheetah over Fp^6 (Goldilocks) |
 | Xelis | bech32 (classic checksum, not bech32m) with a `:` separator: `xel:` + (compressed `s^-1 * H` ‖ type `0x00`) | Ristretto255 |
+| Neural Engine Byte | bech32m("neb", BLAKE3(Ed25519 public key)), no witness version; key is a 32-byte RFC 8032 seed | ed25519 |
 | Tari | base58(network) ‖ base58(features) ‖ base58(view key ‖ spend key ‖ DammSum), keys from a 24-word CipherSeed | Ristretto255 |
 | Zano | CryptoNote block-base58 of varint(0xc5) ‖ spend key ‖ view key ‖ Keccak-256[..4]; keys from a 32-byte seed and a 26-word phrase | ed25519 |
 | QRL | `Q` + hex(descriptor ‖ SHA256(descriptor ‖ XMSS root ‖ public seed) ‖ checksum[4]); the root of an XMSS tree from a 51-byte hexseed | none (hash-based, XMSS) |
@@ -103,6 +104,8 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `ethw` | EthereumPoW | Ethereum | `0x…` | — |
 | `octa` | OctaSpace | Ethereum | `0x…` | — |
 | `plx` | Parallax | Ethereum | `0x…` | — |
+| `qu` | Quinvium | Ethereum | `0x…` | — |
+| `pinch` | Pinch | Ethereum | `0x…` | — |
 | `quai` | Quai | Ethereum | `0x00…` | `m/44'/994'` |
 | `cfx` | Conflux | Conflux Core Space (CIP-37) | `cfx:aa…` | — |
 | `xmr` | Monero | CryptoNote | `4…` | — |
@@ -121,10 +124,34 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `quan` | Quantus | Quantus | `qz…` | — |
 | `nock` | Nockchain | Nockchain | no fixed prefix | — |
 | `xel` | Xelis | Xelis | `xel:…` | — |
+| `neb` | Neural Engine Byte | Neural Engine Byte | `neb1…` | — |
 | `xtm` | Tari | Tari | `12…` | — |
 | `zano` | Zano | Zano | `Zx…` | — |
 | `qrl` | QRL | QRL | `Q010500…` | — |
 | `dcr` | Decred | Decred | `Ds…` | — |
+| `nexa` | Nexa | Nexa (P2PKT, CashAddr) | `nexa:nqtsq5g5…` | — |
+| `prox` | Proxima | Proxima (a/ holder id) | `a/…` | — |
+| `snap` | Snap Coin | Snap (base-36 key) | no fixed prefix | — |
+| `iron` | Iron Fish | Iron Fish (Jubjub, 64 hex) | no fixed prefix | — |
+| `xcb` | Core | Core (Ed448, ICAN) | `cb…` | — |
+| `mds` | Midstate | Midstate (MSS, BLAKE3) | no fixed prefix | — |
+| `sugar` | Sugarchain | SegWit v0 | `sugar1q…` | — |
+| `advc` | AdventureCoin | SegWit v0 | `advc1q…` | — |
+| `mgpc` | Magpiecoin | SegWit v0 | `mgpc1q…` | — |
+| `mwc` | MinersWorldCoin | SegWit v0 | `mwc1q…` | — |
+| `cpu` | CPUchain | SegWit v0 | `cpu1q…` | — |
+| `lync` | Lyncoin | SegWit v0 | `lc1q…` | — |
+| `mbc` | MicroBitcoin | SegWit v0 | `mbc1q…` | — |
+| `bcbo` | BitcoBoost | SegWit v0 | `bb1q…` | — |
+| `urx` | UraniumX | P2PKH | `U…` | — |
+| `krgn` | Kerrigan | P2PKH | `K…` | — |
+| `vips` | VIPSTARCOIN | P2PKH | `V…` | — |
+| `pepew` | Pepepow | P2PKH | `P…` | — |
+| `juno` | Juno (transparent) | P2PKH | `t1…` | — |
+| `yda` | YadaCoin | P2PKH | `1…` | — |
+| `ryo` | Ryo Currency | CryptoNote | `RYoL…` | — |
+| `arq` | Arqma | CryptoNote | `ar…` | — |
+| `c64` | C64 Chain | CryptoNote | `Wo…` | — |
 
 These rows need a word of explanation:
 
@@ -233,6 +260,18 @@ These rows need a word of explanation:
   `bech32.rs`, `elgamal/key.rs`, `proofs/mod.rs` and `xelis_common/src/config.rs`. The known-answer
   vectors (four keys, both networks) were produced by running that code. **Not checked:** a restore
   in the official wallet and a pool payout.
+- **`neb`** — Neural Engine Byte. The secret is a 32-byte Ed25519 seed (RFC 8032), shown as 64
+  lowercase hex characters. Any 32 bytes are a valid seed, the all-zero one included, so `restore`
+  applies no range check and reads the hex form only (no WIF), ignoring whitespace. The public key
+  is the standard RFC 8032 one. The lock is `BLAKE3(public key)`, and the address is the lock as
+  bech32m (BIP350 constant) under the HRP `neb`, with no witness-version byte, so it is not a SegWit
+  address. It is always 62 characters, `neb1` plus 58 key-dependent characters, and is the same on
+  every network: `--testnet` mints the same address. The official wallet restores the printed seed:
+  `neb-wallet --wallet wallet.txt import <64-hex>`, then `neb-wallet --wallet wallet.txt address`.
+  `new --hd` does not apply. Source: `SilasEigen/neb@v1.0.9` (Apache-2.0), `spec/node.md` section
+  5.2 and `node/crates/neb-wallet/src/{wallet,address}.rs`. The five known-answer vectors were
+  captured by running the official `neb-wallet` v1.0.9 built from source; two of them are RFC 8032
+  section 7.1 tests 1 and 2, which pins the Ed25519 step on its own. **Not checked:** a pool payout.
 - **`xtm`** — Tari. The secret is a 24-word Tari **CipherSeed**, which is not BIP39 although it
   uses the same 2048 English words: the words carry 33 enciphered bytes (version 2, a birthday,
   16 bytes of entropy, a MAC, a salt and a CRC-32), sealed with Argon2d and ChaCha20 under Tari's
@@ -325,6 +364,117 @@ These rows need a word of explanation:
   `wif_test.go`; the address encoder against `stdaddr/address_test.go`; and key to address
   end to end against the `Ds` addresses `hdkeychain/example_test.go` prints for a hard-coded `dprv`.
   **Not checked:** importing a printed WIF into `dcrwallet`, and a live pool payout.
+- **`sugar`, `advc`, `mgpc`, `mwc`, `cpu`, `lync`, `mbc`, `bcbo`, `urx`, `krgn`, `vips`, `pepew`,
+  `juno`, `yda`** — Bitcoin-family rows, mainnet only, each with the version bytes read from the
+  coin's own `chainparams.cpp` (the commit and lines are in `crates/addr/src/coins.rs`) and
+  checked by decoding an address the chain issued (`validate.rs`). The derivation vectors for
+  `sugar` and `juno` are the (WIF, address) pairs of those repositories' own `key_tests.cpp`. The
+  rest have no published key pair, because their `key_tests.cpp` still holds Bitcoin, Dash or
+  Qtum data, so for those the version bytes and the HRP rest on the chainparams and the on-chain
+  address, and the key-to-address step rests on the shared P2PKH and SegWit encoders. Notes:
+  `pepew` is a Dash fork (`P…`, WIF `0xcc`), not Kaspa-derived; `kerrigan`'s own tests keep Dash's
+  address byte, so they were not used; `juno` is the transparent `t1…` form only, because Juno pays
+  shielded Orchard addresses after the miner moves its coins; `yda` is Bitcoin's bytes exactly
+  (YadaCoin's licence, the YOSL, was read for facts only, no code was taken); `mwc` is
+  MinersWorldCoin, not MimbleWimbleCoin; `cpu` is CPUchain; `vips` is nearly idle (about 550 H/s
+  network hashrate on 2026-12-05); `mbc`'s only address vector is a documentation example of
+  the official ApiServer. **Not checked:** an import of a printed WIF into any of these wallets,
+  and a live pool payout.
+- **`nexa`** — Nexa, mainnet only, single-key form. The address is the CashAddr encoding (Kaspa's
+  checksum, the `nexa` prefix) of `0x98 ‖ 0x17 ‖ 0x00 ‖ 0x51 ‖ 0x14 ‖ HASH160(0x21 ‖ compressed
+  pubkey)`: the hash covers the one-byte push opcode as well as the key, which is why a Bitcoin
+  HASH160 of the bare key gives a different address. Every address is 53 characters opening
+  `nexa:nqtsq5g5`. The printed secret is a WIF (version 35, opening `6`). Other Nexa address types,
+  such as the script vault, are valid Nexa addresses but are not claimed by detection. A Nexa
+  wallet seeds from a BIP39 phrase, which this key is not part of, and `new --hd` does not apply.
+  Sources, facts and vectors only (MIT): `gitlab.com/nexa/nexa@11bfbf90` `src/chainparams.cpp` and
+  `src/cashaddrenc.h`, and the known-answer tests of `nexa/libnexa-ts@5cbf6a3f` (a WIF and a public
+  key, each with its address). **Not checked:** importing a printed WIF into a Nexa wallet, and a
+  live pool payout.
+- **`prox`** — Proxima. The address is `a/` and the 64 lowercase hex characters of
+  `BLAKE2b-256(0x00 ‖ Ed25519 public key)` (the holder id of a signature lock, `0x00` being the
+  Ed25519 type byte), 66 characters with **no checksum**: a mistyped address is still well-formed
+  and its funds are lost. The secret is the 32-byte RFC 8032 seed; `restore` also reads the 64-byte
+  `seed ‖ public key` form Proxima's key store writes, and refuses one whose second half is not the
+  seed's public key. Network-agnostic. Source, facts and vectors only (MIT):
+  `lunfardo314/proxima@5c1817c6` `ledger/lock_signature.go`, `ledger/base/tx_signature.go` and
+  `ledger/constraints_serde.go`. The known answers are a public key and holder id that the
+  repository's own tutorial prints, and RFC 8032 test 1 for the seed-to-key step. Liveness: the
+  repository was active on 2026-12-02, but no explorer or pool was reachable, so the chain is not
+  independently confirmed. **Not checked:** importing a printed seed into a Proxima wallet.
+- **`snap`** — Snap Coin. The address is the 32-byte Ed25519 public key read as a big-endian integer
+  and written in lowercase base 36, with no prefix and **no checksum**: a mistyped address is still
+  well-formed and its funds are lost. It is 49 or 50 characters for all but about one key in
+  thirty, which is why no leading character is documented. The secret is the 32-byte RFC 8032
+  seed, shown as hex and as the base-36 text Snap prints; `restore` reads either. Detection is
+  the weakest arm of the classifier (shape only), so it runs last. Network-agnostic. Source, facts
+  and vectors only (`MIT OR Apache-2.0`): `snap-coin/snap-coin@b4e68eec` `src/crypto/keys.rs` and
+  `src/core/economics.rs`. The known answer is the `DEV_WALLET` public key and the address the
+  README prints for it, plus RFC 8032 test 1 for the seed-to-key step. Liveness is only weakly
+  shown: a pool lists the coin, and the reference crate was last updated 2026-03-29. **Not
+  checked:** importing a printed key into a Snap wallet, and a live pool payout.
+- **`iron`** — Iron Fish. Keys are Sapling-style Jubjub keys with Iron Fish's own personalization
+  strings (BLAKE2b-512 `Iron Fish Money `, BLAKE2s-256 `Zcashivk`). The address is the 32-byte
+  Jubjub encoding of `ivk · P` as 64 lowercase hex characters, with no diversifier, no prefix and
+  **no checksum**: a mistyped address is still well-formed and its funds are lost. The secret is
+  the 32-byte spending key as 64 hex. Detection is shape only (`forager-addr` carries no curve
+  arithmetic), and a 64-hex private key pasted in place of an address has the same shape. The
+  point arithmetic is this crate's own `num-bigint` code, variable-time and run once per key; the
+  generators `G`, `H` and `P` are written as coordinates and BLAKE2s is written out in full, with no
+  new dependency. Source, facts and vectors only (the reference repository is MPL-2.0, so no code was
+  taken): `iron-fish/ironfish@c5c3c22b` `ironfish-rust/src/keys`, `ironfish-zkp/src/constants.rs`,
+  and the two spending-key and address pairs of
+  `ironfish/src/wallet/exporter/encoders/json.test.ts`. Liveness is uncertain: the repository was
+  active on 2026-10-30, and Kryptex announced it would drop IRON on 2026-11-10. **Not checked:**
+  importing a printed key into the official wallet, a mnemonic phrase, and a live pool payout.
+- **`xcb`** — Core. Keys are Ed448 (RFC 8032) keys, with a clean-room `num-bigint` Edwards448 and
+  SHAKE256 from the `shake` crate. The address is `cb`, two ICAN (ISO 13616) check digits and the
+  last 20 bytes of the FIPS 202 SHA3-256 of the 57-byte public key, 44 lowercase hex characters;
+  a wrong digit is refused. The secret is the 57-byte private key as 114 hex characters, so
+  `Wallet::privkey` (32 bytes) is zero and `secret_hex` holds the key. Mainnet only. The one
+  address vector is `go-core`'s `crypto/crypto_test.go`, which pins the check-digit rule and the
+  hash; the Ed448 step is pinned by RFC 8032's first Ed448 vector, and the vector key's public key
+  was also cross-checked against OpenSSL (Python `cryptography`). Source, facts and vectors only:
+  the repository's CORE License was not met by taking code, and its GPL Ed448 package was not
+  consulted. Liveness: Core mainnet was producing blocks when researched, but no explorer was
+  re-queried at the end. **Not checked:** importing a printed key into a Core wallet, and a second
+  independent address vector.
+- **`mds`** — Midstate. The address is a reusable MSS (Merkle signature scheme) address, the first tree
+  (index 0) of the official wallet's HD wallet at its default height of 10, so 1024 one-time
+  signatures. It is 72 lowercase hex characters: the BLAKE3 hash of a pay-to-public-key script over
+  the tree's root, then four bytes of the BLAKE3 hash of that hash; a wrong character is refused.
+  The secret is the 24-word BIP39 phrase (empty passphrase), which the official wallet restores;
+  `Wallet::privkey` holds its 32 bytes of entropy and `secret_hex` the same as hex. `restore`
+  takes that hex, with an optional `@<height>` (1 to 20) for a tree of another height, or
+  `--mnemonic`. **MSS is stateful.** A spend uses a leaf once and never again, so the wallet that
+  spends must keep the leaf counter. This tool only makes the address, and the official wallet
+  (`midstate wallet restore`, which rediscovers trees 0 to 3 of height 10) must own the key. Restore
+  and spend only on a fully synced node: before each signature the wallet asks its node for the
+  leaves the chain and mempool already used, and it does not sign without one. Keep one live copy,
+  retire the old copy before a restore, and never sign from two copies. The network does not yet
+  reject a reused leaf (`REUSE_ENFORCE_ACTIVATION_HEIGHT` is `u64::MAX` at the pinned commit). Building the height-10 tree is 1.2 billion BLAKE3 steps, spread
+  over the cores: seconds to a few minutes. BLAKE3 is a clean-room single-chunk implementation in
+  `forager-addr` (no new crate), checked against the official crate. Source, facts and vectors only
+  (`ciphernom/midstate@68514c84`, GPL-3.0, no code taken): the derivation was pinned by vectors from
+  a container build of the official wallet, eight tree seeds at heights 1 to 5, four phrase to seed
+  vectors and one phrase to address vector at height 10 (an ignored test, run in release). The
+  address of a real wallet minted by the official wallet was re-derived from its phrase. **Not
+  checked:** a pool payout (the pool dialect is the miner's concern), and a spend.
+- **`qu`, `pinch`** — Ethereum's address and key, unchanged (plain EIP-55, no chain-specific
+  checksum). Quinvium is chain id 52401 and Pinch is 5261646; neither is a parameter here, because
+  an Ethereum address is the same on every chain. The vectors are Ethereum's own (privkey 1 gives
+  `0x7E5F…5Bdf`) and contract addresses read from each chain's repository or RPC, whose EIP-55
+  checksum `validate.rs` verifies. Pinch has no public repository: its patch to core-geth was read
+  for facts only.
+- **`ryo`, `arq`, `c64`** — CryptoNote rows (prefixes `0x2ce192`, `0x2cca` and `0x1032`), standard
+  address only. The view key follows Monero's rule (`keccak(spend)`, reduced), which is how a
+  legacy Ryo, Arqma or C64 wallet derives it. A current Ryo wallet derives spend and view
+  independently from a 16-byte seed, so a key made here restores in a Ryo wallet only as a spend
+  and view key pair, not as a seed. The Ryo vector is the reference unit test's key pair and
+  address (`tests/unit_tests/base58.cpp`). Arqma has no key-pair vector, so its prefix rests on
+  the dev-fund addresses in `cryptonote_config.h`. C64's source embeds the dev-fund public keys
+  and the matching address string; that address is also Wownero's donation address, so check it
+  before trusting a C64 payout to a copy of it.
 - **`firo`** — one of the two `(most keys)` rows. Version byte `0x52` puts the 25-byte payload
   astride the base58 boundary between digit 32 (`Z`) and digit 33 (`a`): the interval the payload
   can occupy lies 1.222% below that boundary and 98.778% above it, so 98.8% of keys render `a…` and
@@ -338,7 +488,7 @@ These rows need a word of explanation:
   every possible key.
 
 **Testnet.** `--testnet` works where the coin defines one. `--legacy` renders the base58 form for a
-SegWit-default coin (`btc`, `ltc`, `vtc`, `qtc`, `kcn`, `rin`, `lpepe`, `grs`, `scash`, `alpha`).
+SegWit-default coin (`btc`, `ltc`, `vtc`, `qtc`, `kcn`, `rin`, `lpepe`, `grs`, `scash`, `alpha`, `sugar`, `advc`, `mgpc`, `mwc`, `cpu`, `lync`, `mbc`, `bcbo`).
 
 **Evrmore has no SLIP-44 coin type, so it has no `--hd` path.** Evrmore is a Ravencoin fork that
 changed only the address version byte (33, rendering `E…`) and kept Ravencoin's WIF byte. SLIP-44
@@ -489,6 +639,7 @@ token's `--legacy` form and its WIF inherit the same assumption.
 --coin quantus:
 --coin nock:
 --coin xelis:
+--coin neb:
 --coin tari:
 --coin groestlcoin:
 --coin quai:

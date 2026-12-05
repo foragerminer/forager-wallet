@@ -525,7 +525,8 @@ mod tests {
         for t in [
             "pearl", "ethw", "octa", "xmr", "kas", "kls", "spr", "erg", "alph", "xdag", "scash",
             "alpha", "kad", "qtc", "lpepe", "tls", "rtm", "vrsc", "glink", "plx", "opca", "xmg",
-            "xbtx",
+            "xbtx", "ryo", "arq", "c64", "sugar", "advc", "mgpc", "mwc", "cpu", "lync", "mbc",
+            "bcbo", "urx", "krgn", "vips", "pepew", "juno", "yda", "qu", "pinch",
         ] {
             assert!(lookup(t).is_none(), "{t} must not be HD-capable");
         }

@@ -42,6 +42,9 @@
 /// `shake` (RustCrypto, MIT OR Apache-2.0) is SHAKE128/SHAKE256, for QRL's XMSS seed expansion and
 /// tree hash. It was already in the tree through `ml-dsa`, at the same version, so declaring it
 /// added no crate. Pure computation, generation-side only.
+/// `blake3` (CC0-1.0 OR Apache-2.0) is the lock hash of a Neural Engine Byte address. It is declared
+/// with no default features and the `pure` feature, so it brings no threading, no `std`, and no C
+/// or assembly. It is pure computation and generation-side only.
 ///
 /// `pbkdf2` was already in the tree transitively via `bip32`, at the same version and feature
 /// selection, so declaring it directly added no crate. `unicode-normalization` is genuinely new:
@@ -71,6 +74,7 @@ const ALLOWED: &[&str] = &[
     "chacha20",
     "crc32fast",
     "shake",
+    "blake3",
 ];
 
 /// Parse the crate's own `[dependencies]` section into a list of dependency names.

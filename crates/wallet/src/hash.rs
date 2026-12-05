@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 // checksums, and the same hash computing and checking a consensus-critical value has to be one
 // implementation, not two that can drift. `forager-addr` carries no curve, entropy source or
 // wordlist, so nothing about the split changed by moving a hash across it.
-pub(crate) use forager_addr::hash::keccak256;
+pub(crate) use forager_addr::hash::{keccak256, sha3_256};
 
 /// BIP340 tagged hash: `SHA256(SHA256(tag) ‖ SHA256(tag) ‖ msg)`.
 pub(crate) fn tagged_hash(tag: &str, msg: &[u8]) -> [u8; 32] {

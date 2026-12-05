@@ -148,8 +148,21 @@ fn xor_rate_block(state: &mut [u64; 25], block: &[u8; RATE]) {
 ///
 /// Public because the sibling `forager-wallet` crate derives Ethereum and CryptoNote addresses with
 /// the same hash this crate verifies them with, and one implementation of a consensus-critical hash
-/// is better than two. It is the only item this module exports outside the crate.
+/// is better than two. It and [`sha3_256`] are the items this module exports outside the crate.
 pub fn keccak256(data: &[u8]) -> [u8; 32] {
+    sponge256(data, 0x01)
+}
+
+/// Compute FIPS 202 SHA3-256 of `data`: the Keccak sponge of [`keccak256`] with the `0x06` domain
+/// byte. Public for the same reason: `forager-wallet` derives Core Coin addresses with it, on the
+/// one permutation this crate already has.
+pub fn sha3_256(data: &[u8]) -> [u8; 32] {
+    sponge256(data, 0x06)
+}
+
+/// The 256-bit Keccak sponge (rate 136 bytes) with the given domain byte, `0x01` for original
+/// Keccak and `0x06` for SHA-3.
+fn sponge256(data: &[u8], domain: u8) -> [u8; 32] {
     let mut state = [0u64; 25];
 
     // Absorb all complete rate-sized blocks.
@@ -169,7 +182,7 @@ pub fn keccak256(data: &[u8]) -> [u8; 32] {
     let mut block = [0u8; RATE];
     let tail = &data[pos..];
     block[..tail.len()].copy_from_slice(tail);
-    block[tail.len()] ^= 0x01; // original Keccak domain byte (first padding bit)
+    block[tail.len()] ^= domain; // domain byte (first padding bit)
     block[RATE - 1] ^= 0x80; // terminating `1`-bit of pad10*1
     xor_rate_block(&mut state, &block);
     keccak_f(&mut state);
@@ -309,10 +322,125 @@ pub fn double_blake256(data: &[u8]) -> [u8; 32] {
     blake256(&blake256(data))
 }
 
+/// The eight initial words of BLAKE3, the same fractional square roots of the first eight primes
+/// that SHA-256 starts from.
+const B3_START: [u32; 8] = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+];
+
+/// How BLAKE3 reorders the sixteen message words between two rounds.
+const B3_SHUFFLE: [usize; 16] = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8];
+
+/// Flag bits of one BLAKE3 block: first of a chunk, last of a chunk, and the root of the tree.
+const B3_FIRST: u32 = 1;
+const B3_LAST: u32 = 2;
+const B3_ROOT: u32 = 8;
+
+fn b3_mix(v: &mut [u32; 16], idx: [usize; 4], x: u32, y: u32) {
+    let [a, b, c, d] = idx;
+    v[a] = v[a].wrapping_add(v[b]).wrapping_add(x);
+    v[d] = (v[d] ^ v[a]).rotate_right(16);
+    v[c] = v[c].wrapping_add(v[d]);
+    v[b] = (v[b] ^ v[c]).rotate_right(12);
+    v[a] = v[a].wrapping_add(v[b]).wrapping_add(y);
+    v[d] = (v[d] ^ v[a]).rotate_right(8);
+    v[c] = v[c].wrapping_add(v[d]);
+    v[b] = (v[b] ^ v[c]).rotate_right(7);
+}
+
+/// One BLAKE3 compression: seven rounds over a 64-byte block, folded to an eight-word chaining
+/// value. The counter of a single-chunk input is always zero.
+fn b3_compress(cv: &[u32; 8], block: &[u32; 16], len: u32, flags: u32) -> [u32; 8] {
+    let mut v = [0u32; 16];
+    v[..8].copy_from_slice(cv);
+    v[8..12].copy_from_slice(&B3_START[..4]);
+    v[14] = len;
+    v[15] = flags;
+    let mut m = *block;
+    for round in 0..7 {
+        b3_mix(&mut v, [0, 4, 8, 12], m[0], m[1]);
+        b3_mix(&mut v, [1, 5, 9, 13], m[2], m[3]);
+        b3_mix(&mut v, [2, 6, 10, 14], m[4], m[5]);
+        b3_mix(&mut v, [3, 7, 11, 15], m[6], m[7]);
+        b3_mix(&mut v, [0, 5, 10, 15], m[8], m[9]);
+        b3_mix(&mut v, [1, 6, 11, 12], m[10], m[11]);
+        b3_mix(&mut v, [2, 7, 8, 13], m[12], m[13]);
+        b3_mix(&mut v, [3, 4, 9, 14], m[14], m[15]);
+        if round < 6 {
+            let old = m;
+            for (w, from) in m.iter_mut().zip(B3_SHUFFLE) {
+                *w = old[from];
+            }
+        }
+    }
+    let mut out = [0u32; 8];
+    for i in 0..8 {
+        out[i] = v[i] ^ v[i + 8];
+    }
+    out
+}
+
+fn b3_bytes(cv: &[u32; 8]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for (i, w) in cv.iter().enumerate() {
+        out[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    out
+}
+
+/// BLAKE3 (32-byte output) of an input of at most 1024 bytes, which is one chunk and so needs no
+/// tree. Every hash MDS addressing takes is that short: the longest is the 576 bytes of a Winternitz
+/// public key.
+///
+/// # Panics
+/// If `data` is longer than 1024 bytes.
+pub fn blake3(data: &[u8]) -> [u8; 32] {
+    assert!(data.len() <= 1024, "blake3 here hashes one chunk only");
+    let mut cv = B3_START;
+    let blocks = data.len().div_ceil(64).max(1);
+    for n in 0..blocks {
+        let piece = &data[(n * 64).min(data.len())..((n + 1) * 64).min(data.len())];
+        let mut words = [0u32; 16];
+        for (i, b) in piece.iter().enumerate() {
+            words[i / 4] |= u32::from(*b) << (8 * (i % 4));
+        }
+        let mut flags = 0;
+        if n == 0 {
+            flags |= B3_FIRST;
+        }
+        if n == blocks - 1 {
+            flags |= B3_LAST | B3_ROOT;
+        }
+        cv = b3_compress(&cv, &words, piece.len() as u32, flags);
+    }
+    b3_bytes(&cv)
+}
+
+/// BLAKE3 of exactly 32 bytes, the step of a Winternitz chain. The same result as [`blake3`]
+/// without the block loop.
+pub fn blake3_32(data: &[u8; 32]) -> [u8; 32] {
+    let mut words = [0u32; 16];
+    for (i, w) in words.iter_mut().take(8).enumerate() {
+        *w = u32::from_le_bytes([
+            data[4 * i],
+            data[4 * i + 1],
+            data[4 * i + 2],
+            data[4 * i + 3],
+        ]);
+    }
+    b3_bytes(&b3_compress(
+        &B3_START,
+        &words,
+        32,
+        B3_FIRST | B3_LAST | B3_ROOT,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        blake256, blake2b256, double_blake256, double_groestl512, double_sha256, keccak256,
+        blake256, blake2b256, blake3, blake3_32, double_blake256, double_groestl512, double_sha256,
+        keccak256, sha3_256,
     };
     use crate::hexbytes;
 
@@ -506,5 +634,75 @@ mod tests {
     #[test]
     fn double_blake256_is_blake256_applied_twice() {
         assert_eq!(double_blake256(b"abc"), blake256(&blake256(b"abc")));
+    }
+
+    /// FIPS 202 known answers: the empty message, `"abc"`, and the two lengths either side of the rate block.
+    #[test]
+    fn sha3_256_matches_fips_202() {
+        let hex = |d: [u8; 32]| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(
+            hex(sha3_256(b"")),
+            "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a"
+        );
+        assert_eq!(
+            hex(sha3_256(b"abc")),
+            "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532"
+        );
+        // 135 and 136 bytes of 0xa3 (the block boundary), checked against Python's `hashlib`.
+        assert_eq!(
+            hex(sha3_256(&[0xa3; 135])),
+            "d51927265ca4bf0cc8b4453387700918c03f8894e395ad437d4573f3be4d2c34"
+        );
+        assert_eq!(
+            hex(sha3_256(&[0xa3; 136])),
+            "0adf6bfb359ae40019b67d8c49c361574b70242a6b752de6f9e0d426ca177f7a"
+        );
+        assert_ne!(sha3_256(b"abc"), keccak256(b"abc"));
+    }
+
+    /// BLAKE3 of the first `n` bytes of the pattern `i mod 251`, the input of the official test
+    /// vectors. The values were produced by the `blake3` crate (the official wallet's hash), and
+    /// cover one block, a block boundary, a partial second block and the full chunk.
+    #[test]
+    fn blake3_matches_the_official_crate() {
+        for (n, want) in [
+            (
+                0,
+                "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+            ),
+            (
+                1,
+                "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213",
+            ),
+            (
+                32,
+                "e528e95798037df410543d9f31e396ecdd458d71b157d6014398bae32fb56c65",
+            ),
+            (
+                64,
+                "4eed7141ea4a5cd4b788606bd23f46e212af9cacebacdc7d1f4c6dc7f2511b98",
+            ),
+            (
+                65,
+                "de1e5fa0be70df6d2be8fffd0e99ceaa8eb6e8c93a63f2d8d1c30ecb6b263dee",
+            ),
+            (
+                576,
+                "60b70fd3325e647bb99d4e69ed42b9d33f00f29e0e441a272ecdbeb858461c1c",
+            ),
+            (
+                1024,
+                "42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7",
+            ),
+        ] {
+            let data: Vec<u8> = (0..n).map(|i| (i % 251) as u8).collect();
+            assert_eq!(hexbytes::encode(&blake3(&data)), want, "{n} bytes");
+        }
+    }
+
+    #[test]
+    fn blake3_32_is_blake3_of_32_bytes() {
+        let data: [u8; 32] = core::array::from_fn(|i| i as u8 * 7);
+        assert_eq!(blake3_32(&data), blake3(&data));
     }
 }

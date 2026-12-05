@@ -1,2 +1,3 @@
 pub(crate) mod ed25519;
+pub(crate) mod ed448;
 pub(crate) mod secp256k1;

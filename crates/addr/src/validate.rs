@@ -24,12 +24,14 @@ use std::sync::OnceLock;
 
 use sha2::{Digest, Sha256};
 
-use crate::codec::{base58, bech32, cashaddr, conflux, cryptonote, nock, tari};
+use crate::codec::{self, base58, bech32, cashaddr, conflux, cryptonote, nock, tari};
 use crate::coins::{
     Family, FamilyParams, COINS, DECRED_P2PKH_VERSION, EPICBOX_VERSION, GROESTLCOIN_HRP,
-    GROESTLCOIN_P2PKH_VERSION, GROESTLCOIN_P2PKH_VERSION_TESTNET, NOID_ADDRESS_LEN, NOID_HRP,
-    QUANTUS_SS58_PREFIX, TARI_NETWORK_MAINNET, XELIS_HRP, XELIS_HRP_TESTNET, XELIS_SEPARATOR,
-    ZANO_ADDRESS_PREFIX, ZANO_AUDITABLE_ADDRESS_PREFIX,
+    GROESTLCOIN_P2PKH_VERSION, GROESTLCOIN_P2PKH_VERSION_TESTNET, IRONFISH_ADDRESS_HEX_LEN,
+    NEB_ADDRESS_LEN, NEB_HRP, NEXA_P2PKT_HEADER, NEXA_PREFIX, NOID_ADDRESS_LEN, NOID_HRP,
+    PROXIMA_HEX_LEN, PROXIMA_PREFIX, QUANTUS_SS58_PREFIX, SNAP_ADDRESS_LENS, TARI_NETWORK_MAINNET,
+    XELIS_HRP, XELIS_HRP_TESTNET, XELIS_SEPARATOR, ZANO_ADDRESS_PREFIX,
+    ZANO_AUDITABLE_ADDRESS_PREFIX,
 };
 
 /// Characters in a Warthog address: 24 bytes (`hash160(20) ‖ checksum(4)`), two nibbles each.
@@ -142,6 +144,50 @@ pub fn detect_family(addr: &str) -> Option<Family> {
         }
     }
 
+    // 2a'. Nexa: the same CashAddr checksum under the `nexa` prefix, claimed only for the
+    //     pay-to-public-key-template payload (`0x98 0x17 0x00 0x51 0x14` and a 20-byte hash). Any
+    //     other Nexa address type (a script vault, a group address) is a different payout target
+    //     and comes back unrecognized. The derivation side is `forager-wallet`'s `families/nexa.rs`.
+    if let Some(decoded) = cashaddr::decode(a) {
+        if decoded.prefix == NEXA_PREFIX
+            && decoded.version == NEXA_P2PKT_HEADER[0]
+            && decoded.payload.len() == NEXA_P2PKT_HEADER.len() - 1 + 20
+            && decoded.payload.starts_with(&NEXA_P2PKT_HEADER[1..])
+        {
+            return Some(Family::Nexa);
+        }
+    }
+
+    // 2a''. Proxima: `a/` and 64 lowercase hex characters, the holder id of a signature lock. There
+    //     is no checksum, so shape is all there is to check: the prefix, the exact length and the
+    //     lowercase hex alphabet, which is how the node prints one. The `sigLock/` and `a(0x..)`
+    //     spellings of the same bytes are not claimed. The derivation side is `forager-wallet`'s
+    //     `families/proxima.rs`.
+    if let Some(hex) = a.strip_prefix(PROXIMA_PREFIX) {
+        if hex.len() == PROXIMA_HEX_LEN
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Some(Family::Proxima);
+        }
+    }
+
+    // 2a-core. Core Coin: `cb`, two ICAN check digits and 40 lowercase hex characters. 44
+    //     characters of hex with a prefix and a checksum, so no other family claims it and a
+    //     mistyped one is refused. The derivation side is `forager-wallet`'s `families/core.rs`.
+    if codec::core::is_valid(a) {
+        return Some(Family::Core);
+    }
+
+    // 2a-mds. Midstate: 64 hex characters of a script hash and 8 of its BLAKE3 checksum, 72 lowercase
+    //     hex characters in all, with the checksum verified, so a mistyped address is refused. The bare
+    //     64-character form has no check and is not claimed. The derivation side is
+    //     `forager-wallet`'s `families/midstate.rs`.
+    if codec::midstate::is_valid(a) {
+        return Some(Family::Midstate);
+    }
+
     // 2b. Conflux Core Space (CIP-37): the same `<prefix>:<payload>` shape and the same CashAddr
     //     checksum as the arm above, under CIP-37's own base32 alphabet. The two alphabets share
     //     most of their letters, so shape cannot separate the schemes — the checksum and the
@@ -173,6 +219,19 @@ pub fn detect_family(addr: &str) -> Option<Family> {
             && payload.len() == NOID_ADDRESS_LEN
         {
             return Some(Family::Noid);
+        }
+    }
+
+    // 2c'. Neural Engine Byte (NEB): `bech32m("neb", lock)` with a 32-byte payload and **no**
+    //     witness version. Source: `SilasEigen/neb@v1.0.9`
+    //     `node/crates/neb-wallet/src/address.rs`. The derivation side is `forager-wallet`'s
+    //     `families/neb.rs`. HRP, the bech32m constant and the payload length are all checked, so
+    //     the bech32 (non-m) spelling of the same bytes is not claimed. The HRP also keeps this arm
+    //     off every SegWit and other bech32m address.
+    if let Some((hrp, variant, payload)) = bech32::decode(a) {
+        if hrp == NEB_HRP && variant == bech32::Variant::Bech32m && payload.len() == NEB_ADDRESS_LEN
+        {
+            return Some(Family::Neb);
         }
     }
 
@@ -302,7 +361,40 @@ pub fn detect_family(addr: &str) -> Option<Family> {
         return Some(Family::Nock);
     }
 
+    // 10. Snap Coin: 49 or 50 lowercase base-36 characters standing for a value below 2^256. There
+    //     is no checksum and no prefix, so this is the weakest arm and it comes last: every other
+    //     family has had its chance first. The shape is the whole test. A mistyped Snap address is
+    //     still a Snap address, which `forager-wallet`'s grammar caveat says aloud. The derivation
+    //     side is its `families/snap.rs`.
+    if SNAP_ADDRESS_LENS.contains(&a.len()) && snap_shaped(a) {
+        return Some(Family::Snap);
+    }
+
+    // 11. Iron Fish: exactly 64 lowercase hex characters, the encoding of a Jubjub point. As with
+    //     Snap there is no checksum and no prefix, and `forager-addr` carries no curve arithmetic,
+    //     so whether the point is on the curve is not checked: the shape is the whole test, which
+    //     makes this the other weak arm. A 64-hex private key pasted in place of an address has
+    //     the same shape. The derivation side is `forager-wallet`'s `families/ironfish.rs`.
+    if a.len() == IRONFISH_ADDRESS_HEX_LEN
+        && a.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Some(Family::IronFish);
+    }
+
     None
+}
+
+/// Whether `a` is lowercase base 36 (`0-9a-z`) standing for a value below 2^256, the shape of a
+/// Snap Coin address (the public key as a big-endian integer).
+///
+/// The bound is checked digit by digit against `2^256` written in base 36, so it needs no
+/// big-integer arithmetic: at the length of 2^256 itself the string must sort below it.
+fn snap_shaped(a: &str) -> bool {
+    const TWO_POW_256: &str = "6dp5qcb22im238nr3wvp0ic7q99w035jmy2iw7i6n43d37jtog";
+    a.bytes()
+        .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+        && (a.len() < TWO_POW_256.len() || a < TWO_POW_256)
 }
 
 /// Whether `a` is an Epic Cash epicbox address: `[epicbox://]<52 base58>[@host[:port]]`, where the
@@ -409,10 +501,17 @@ pub fn family_name(f: Family) -> &'static str {
         Family::Quantus => "Quantus (SS58 189, qz)",
         Family::Nock => "Nockchain (base58 payee hash, no checksum)",
         Family::Xelis => "Xelis (bech32 xel:)",
+        Family::Neb => "Neural Engine Byte (bech32m neb1)",
         Family::Zano => "Zano (Zx / aZx)",
         Family::Tari => "Tari (base58 dual address)",
         Family::Qrl => "QRL (Q + hex, XMSS)",
         Family::Decred => "Decred (base58, BLAKE-256 checksum)",
+        Family::Nexa => "Nexa (nexa: CashAddr, P2PKT)",
+        Family::Proxima => "Proxima (a/ + holder id hex, no checksum)",
+        Family::Snap => "Snap Coin (base-36 public key, no checksum)",
+        Family::IronFish => "Iron Fish (64 hex, Jubjub point, no checksum)",
+        Family::Core => "Core Coin (cb + ICAN checksum + 40 hex)",
+        Family::Midstate => "Midstate (72 hex: script hash + BLAKE3 checksum)",
     }
 }
 
@@ -1003,6 +1102,59 @@ mod tests {
             // Groestlcoin: coinbase payee of blocks 6355180-6355250 (every tenth block read),
             // groestlsight.groestlcoin.org/api. The checksum is double Groestl-512.
             ("grs", "Fr5m2irs9vNWSAFXJK6KPtxqW9YWg384FX", "groestlsight 6355250"),
+            // Ryo Currency: the address in cryptonote_config.h L276, ryo-currency/ryo-currency@185dd1fa,
+            // and the spend||view vector of tests/unit_tests/base58.cpp L455-463.
+            (
+                "ryo",
+                "RYoLshssqU9WvHMwAmt4j6dtpgRERDqwzSiHF4V9nEb5YWmQ5pLSkJC9QudNseKrxBacKtQuLWhpSQ6GLXgyDWjKAGjNXH72VDJ",
+                "ryo cryptonote_config.h",
+            ),
+            (
+                "ryo",
+                "RYoLsj4udtoKEGvfPzGH5qC5VHGnLmafaAhoMooPwRALNwm2oSyK3myTaFefvyg5bviMbBXUFWN8McswTRowHNYXfo34V6dvk8n",
+                "ryo base58.cpp",
+            ),
+            // Arqma: GOV_WALLET_ADDRESS, arqma/arqma@4b067e8c src/cryptonote_config.h L264.
+            (
+                "arq",
+                "ar2dJ21SCuNiJndoQBf5ojhbdA7K8B3sREpnWSg4pHedXcwMbvUkYREAapZJMn3cVRj6VqDqDkj9bFoXLJViCmFs2qWkdufHt",
+                "arqma cryptonote_config.h",
+            ),
+            // C64 Chain: MONERO_DONATION_ADDR, src/simplewallet/simplewallet.h L56 of v1.1.1.
+            (
+                "c64",
+                "Wo45h477wwxP3iMFYTnHA73uk4ZhXvf6QHxE6YcD8mjdHySnEPfM8xtWexKKBkcFvNaoFVGyKSHtVH1qh53TCBo12R8n715mD",
+                "c64 simplewallet.h",
+            ),
+            // Read 2026-12-05 from each chain's own explorer or API, or from its source tree (juno,
+            // mbc). Sources are in the third column.
+            ("sugar", "STb8AkLFCq3Sxz1hjZWSnYqm3iYvLSBh9c", "sugarchain block 39808387, api.sugar.wtf"),
+            ("sugar", "sugar1q674kme4mr8jfajsmau57y5aaqmmzde5kdtusf5", "sugarchain block 45808390, api.sugar.wtf"),
+            ("urx", "USHoLjpjindi1swDFXWBcJQXa1YMGZXQyz", "uraniumx block 791507, explorer.uraniumx.org"),
+            ("advc", "AeD4pPi3D5kB9aMEgH3eRHoD6XMKbrpRAW", "adventurecoin block 271725, api2.adventurecoin.quest"),
+            ("mgpc", "McLqGWM7SRSAVMFM7oXS7FifwWDbdTMLGW", "magpiecoin block 1410351, poolab.org /api/blocks"),
+            ("mwc", "9SVovgTSYgXZhMmzZ9QvZdfrHysTT9PhGf", "minersworldcoin block 238514, api.minersworld.org"),
+            ("cpu", "CbA9XYWJzbHXGXCWKJjMpTv4X7UeYjoXbV", "cpuchain block 1, blockbook.cpuchain.org"),
+            ("cpu", "cpu1qdtg5v63elkma5q7tt6kl537ftkyh29qalkk323", "cpuchain block 3217690, blockbook.cpuchain.org"),
+            ("lync", "2dQ5vdh23XKXcXGy9NRQFm4PnTZQU2N4fwL", "lyncoin richlist, electrum.lcnxp.com"),
+            ("krgn", "KFEUQ2NoA1PW7uVTEqzYKvS3qh9myiQtSL", "kerrigan block 199640, explorer.kerrigan.network"),
+            ("vips", "VFixsia2EstV4uEEigUXUrknDGsFeWyNhE", "vipstarcoin block 3826526, vips.mofumofu.me"),
+            ("mbc", "BfSf3YKJ84P2vhSYLZkTCJvAmDtZs79XBH", "microbitcoin ApiServer README (documentation example)"),
+            ("bcbo", "bb1qmyvxxpjygqln3zm6tw2h3dyvgq2qd7rau9esd0", "bitcoboost block 32166 coinbase"),
+            ("bcbo", "bb1q0rfr4ges48ruh8ej8fup65d65mfp3alvn2rhna", "bitcoboost block 32166 founder output"),
+            ("pepew", "PA67vabCUDwf3yakHL7Uv4zR4Tn88x3b9k", "pepepow block 5318247 coinbase, explorer.pepepow.net"),
+            ("pepew", "PCcx9vBfCCjGmy138pvEMAhWRVEa8c8udv", "pepepow block 5318247 coinbase, explorer.pepepow.net"),
+            ("yda", "1F6e1q69qF8ZHcUqfsWCvAGiqBshReHaEg", "yadacoin block 624071, yadacoin.io"),
+            ("yda", "1FPVi9gaMB9xqtKCTwD5ABBW1XziRzMttq", "yadacoin block 624071, yadacoin.io"),
+            ("juno", "t1ffus9J1vhxvFqLoExGBRPjE7BcJxiSCTC", "junocash src/test/key_tests.cpp L27-35 (address of its WIF)"),
+            // Quinvium: the pool contract of docs/POOLS.md L105 (Lakylife/quinvium@22b9b831); mixed
+            // case, so the EIP-55 checksum is verified.
+            ("qu", "0xd7B63BCE0E77E0e53D7309e7E64cA4346e0dF5c8", "quinvium POOLS.md"),
+            ("qu", "0x0ADcCf762A0a57c0Dd16a661bf624A478e7677C3", "quinvium POOLS.md"),
+            // Pinch: the wPINCH vault and a second contract-holding address on PINCH mainnet,
+            // read through pinch.network/rpc on 2026-12-05. Mixed case, EIP-55 verified.
+            ("pinch", "0xcd8EEa09b3647D726F45F57EA2A328BFb52ACe08", "pinch wPINCH vault"),
+            ("pinch", "0xBE9169451e724bD6aab7712E8B452aF8840751Af", "pinch rpc"),
             // Opacra: DEV_FUND_ADDRESS, opacra/opacra@66380059 src/cryptonote_config.h, also
             // shown on explorer.opacra.org.
             (
@@ -2205,6 +2357,97 @@ mod tests {
         ));
     }
 
+    /// NEB addresses captured from the official `neb-wallet` v1.0.9 (seeds 0, 1, RFC 8032 test 1,
+    /// RFC 8032 test 2, all-0xff). The derivation side is `forager-wallet`'s `families/neb.rs`.
+    const NEB_VECTORS: [&str; 5] = [
+        "neb128cnvkkajp7rmjh2mrawjr872kgzvwpysdmmfhgak5qmz92543rqcacfxq",
+        "neb1g3rypcwrwt03u08kc2cup882mmtajz6tplecreyqtnytf68fdcys8lt0jw",
+        "neb1dscsgyng73ckp8re7hedhnpcujj2kt6dg9ssnf8qnl84plg0qp3qltgsvu",
+        "neb1zqn7qddjdds9m3k5k7xs0hpfvc8ucdyckkv29etufe43kee6r62su4aap5",
+        "neb1sraf6hdwkxsr6z9juqmx3zzkfl5gzzypguyl3kwqt59eq6fc4e3sypfqm9",
+    ];
+
+    #[test]
+    fn detects_neb() {
+        for a in NEB_VECTORS {
+            assert_eq!(a.len(), 62);
+            assert_eq!(detect_family(a), Some(Family::Neb), "{a}");
+            assert_eq!(check(a, Family::Neb), Verdict::Ok, "{a}");
+            assert_eq!(
+                detect_family(&a.to_ascii_uppercase()),
+                Some(Family::Neb),
+                "{a}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_malformed_neb_address_is_not_confidently_classified() {
+        let a = NEB_VECTORS[2];
+        let (_, _, payload) = bech32::decode(a).unwrap();
+        assert_eq!(payload.len(), NEB_ADDRESS_LEN);
+
+        // Mixed case.
+        let mut mixed = a.to_string();
+        mixed.replace_range(5..6, "S");
+        assert_eq!(detect_family(&mixed), None);
+
+        // One character changed: the checksum fails.
+        let mut corrupted = a.to_string();
+        corrupted.replace_range(61..62, "p");
+        assert_ne!(detect_family(&corrupted), Some(Family::Neb));
+
+        // The same 32 bytes under the bech32 (non-m) checksum.
+        let non_m = bech32::encode_bech32_bytes_with_separator(NEB_HRP, '1', &payload);
+        assert_eq!(
+            bech32::verify(&non_m).map(|v| v.1),
+            Some(bech32::Variant::Bech32)
+        );
+        assert_ne!(detect_family(&non_m), Some(Family::Neb));
+
+        // The right payload under another HRP.
+        let wrong_hrp = bech32::encode_bech32m_bytes("nec", &payload);
+        assert!(bech32::verify(&wrong_hrp).is_some());
+        assert_ne!(detect_family(&wrong_hrp), Some(Family::Neb));
+
+        // One byte short and one byte long.
+        for len in [NEB_ADDRESS_LEN - 1, NEB_ADDRESS_LEN + 1] {
+            let mut p = payload.clone();
+            p.resize(len, 0);
+            let s = bech32::encode_bech32m_bytes(NEB_HRP, &p);
+            assert_ne!(detect_family(&s), Some(Family::Neb), "{len} bytes: {s}");
+        }
+
+        // A witness version in front of the same 32 bytes.
+        let segwit_shaped = bech32::encode(NEB_HRP, 1, &payload);
+        assert_ne!(detect_family(&segwit_shaped), Some(Family::Neb));
+    }
+
+    /// A NEB address is a hash of a public key under its own HRP, so other families neither claim
+    /// it nor are claimed by it.
+    #[test]
+    fn neb_is_compatible_only_with_itself() {
+        assert!(matches!(
+            check(NEB_VECTORS[0], Family::Taproot),
+            Verdict::Mismatch {
+                detected: Family::Neb,
+                expected: Family::Taproot
+            }
+        ));
+        for other in [
+            "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr",
+            "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            NOID_FUND,
+            XELIS_VECTORS[0].1,
+        ] {
+            assert_ne!(detect_family(other), Some(Family::Neb), "{other}");
+            assert!(
+                matches!(check(other, Family::Neb), Verdict::Mismatch { .. }),
+                "{other}"
+            );
+        }
+    }
+
     /// The two official vectors of `forager-wallet`'s `families/tari.rs`, each as
     /// `(view key, spend key, one-sided address, default address)`. Produced by running
     /// `tari-project/tari@ae2296bc`'s `TariAddress::new_dual_address(..).to_base58()`. The second
@@ -2476,5 +2719,196 @@ mod tests {
                 expected: Family::Decred
             }
         ));
+    }
+
+    /// Nexa pay-to-public-key-template addresses published in `nexa/libnexa-ts@5cbf6a3f` and in
+    /// the `nexa/nexa` repository's own example. The derivation side is `forager-wallet`'s
+    /// `families/nexa.rs`.
+    const NEXA_VECTORS: [&str; 3] = [
+        "nexa:nqtsq5g5ka5ta9v3ad0a844zs2yd2n4ckq760lc4eyl9mrq2",
+        "nexa:nqtsq5g5wpr5aht6qggegag50s7uhrypc23yhp52cmdsspct",
+        "nexa:nqtsq5g5afx6leupc52th7k3gf9vc3dxl6zfev63wp0y86n9",
+    ];
+
+    /// A mainnet Nexa script-vault address (type byte `0x98`, a 48-byte template script) read from
+    /// explorer.nexa.org on 2026-12-05. Its checksum is valid, and it is not a payout key.
+    const NEXA_VAULT: &str =
+        "nexa:nqcqq9zxrtf9pqwtqyvaqdpctlc4fjxn444a6as5jfjqn094js6h54jck4fju3dg7en65pa0q0gxuysqh63pc2mz";
+
+    #[test]
+    fn detects_nexa() {
+        for a in NEXA_VECTORS {
+            assert_eq!(detect_family(a), Some(Family::Nexa), "{a}");
+            assert_eq!(check(a, Family::Nexa), Verdict::Ok, "{a}");
+            assert_eq!(a.len(), 53);
+        }
+    }
+
+    #[test]
+    fn a_corrupted_or_other_nexa_address_is_not_classified_as_a_key_address() {
+        // The vault address has a valid checksum under the `nexa` prefix but is another script
+        // type, so it is not claimed as a single-key address.
+        assert!(crate::codec::cashaddr::decode(NEXA_VAULT).is_some());
+        assert_ne!(detect_family(NEXA_VAULT), Some(Family::Nexa));
+        // One changed character fails the checksum.
+        let a = NEXA_VECTORS[0];
+        for pos in "nexa:".len()..a.len() {
+            let mut bad = a.as_bytes().to_vec();
+            bad[pos] = if bad[pos] == b'q' { b'p' } else { b'q' };
+            let bad = String::from_utf8(bad).unwrap();
+            assert_ne!(detect_family(&bad), Some(Family::Nexa), "{bad}");
+        }
+        // The same payload under a Kaspa prefix is not Nexa.
+        let d = crate::codec::cashaddr::decode(a).unwrap();
+        let kaspa = crate::codec::cashaddr::encode("kaspa", d.version, &d.payload);
+        assert_ne!(detect_family(&kaspa), Some(Family::Nexa));
+    }
+
+    /// Proxima holder-id addresses: the pair published in the reference repository's tutorial, and
+    /// a second one from its notes. The derivation side is `forager-wallet`'s `families/proxima.rs`.
+    const PROXIMA_VECTORS: [&str; 2] = [
+        "a/fb03128a43df116e1dcb372e436171f4c61c12ee54f0fd4d0652e56cf9323aa2",
+        "a/ee95436cf419d68be04170c543532f4ae04fc9692edf23dbb1be900328d67246",
+    ];
+
+    #[test]
+    fn detects_proxima() {
+        for a in PROXIMA_VECTORS {
+            assert_eq!(a.len(), 66);
+            assert_eq!(detect_family(a), Some(Family::Proxima), "{a}");
+            assert_eq!(check(a, Family::Proxima), Verdict::Ok, "{a}");
+        }
+    }
+
+    #[test]
+    fn a_malformed_proxima_address_is_not_classified() {
+        let a = PROXIMA_VECTORS[0];
+        // Uppercase hex, one short, one long, another spelling of the same bytes, a non-hex digit.
+        assert_ne!(
+            detect_family(&a.to_ascii_uppercase()),
+            Some(Family::Proxima)
+        );
+        assert_ne!(detect_family(&a[..65]), Some(Family::Proxima));
+        assert_ne!(detect_family(&format!("{a}0")), Some(Family::Proxima));
+        assert_ne!(
+            detect_family(&format!("sigLock/{}", &a[2..])),
+            Some(Family::Proxima)
+        );
+        assert_ne!(
+            detect_family(&format!("a/{}g", &a[2..65])),
+            Some(Family::Proxima)
+        );
+    }
+
+    /// The Snap Coin dev wallet's address, printed in the reference README, and the address of
+    /// RFC 8032 test 1's public key. The derivation side is `forager-wallet`'s `families/snap.rs`.
+    const SNAP_VECTORS: [&str; 2] = [
+        "5wpj4mklmxjrvus1ct3b3idvrvfymjq255ne7jm0tspavqrfyz",
+        "5d88demtfm201uzjdadndjrxhc1rc3tgwwfffz91m9nt7oxyje",
+    ];
+
+    #[test]
+    fn detects_snap() {
+        for a in SNAP_VECTORS {
+            assert!(SNAP_ADDRESS_LENS.contains(&a.len()), "{a}");
+            assert_eq!(detect_family(a), Some(Family::Snap), "{a}");
+            assert_eq!(check(a, Family::Snap), Verdict::Ok, "{a}");
+        }
+    }
+
+    #[test]
+    fn a_wrongly_shaped_snap_address_is_not_classified() {
+        let a = SNAP_VECTORS[0];
+        assert_ne!(detect_family(&a.to_ascii_uppercase()), Some(Family::Snap));
+        assert_ne!(detect_family(&a[..48]), Some(Family::Snap));
+        assert_ne!(detect_family(&format!("{a}0")), Some(Family::Snap));
+        assert_ne!(detect_family(&a.replace('5', "-")), Some(Family::Snap));
+        // 50 characters at or above 2^256 do not fit 32 bytes.
+        assert_ne!(
+            detect_family("6dp5qcb22im238nr3wvp0ic7q99w035jmy2iw7i6n43d37jtog"),
+            Some(Family::Snap)
+        );
+        assert_ne!(
+            detect_family("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"),
+            Some(Family::Snap)
+        );
+    }
+
+    /// Iron Fish addresses from the `json.test.ts` key fixtures of the reference repository. The
+    /// derivation side is `forager-wallet`'s `families/ironfish.rs`.
+    const IRONFISH_VECTORS: [&str; 2] = [
+        "471325ab136b883fe3dacff0f288153a9669dd4bae3d73b6578b33722a3bd22c",
+        "c121b2b9c39a6613ea04c960a8a4b942ebf8ad366df853c5b97f3cc09c51b502",
+    ];
+
+    #[test]
+    fn detects_ironfish() {
+        for a in IRONFISH_VECTORS {
+            assert_eq!(detect_family(a), Some(Family::IronFish), "{a}");
+            assert_eq!(check(a, Family::IronFish), Verdict::Ok, "{a}");
+        }
+    }
+
+    #[test]
+    fn a_wrongly_shaped_ironfish_address_is_not_classified() {
+        let a = IRONFISH_VECTORS[0];
+        assert_ne!(
+            detect_family(&a.to_ascii_uppercase()),
+            Some(Family::IronFish)
+        );
+        assert_ne!(detect_family(&a[..62]), Some(Family::IronFish));
+        assert_ne!(detect_family(&format!("{a}0")), Some(Family::IronFish));
+        assert_ne!(
+            detect_family(&format!("{}g", &a[..63])),
+            Some(Family::IronFish)
+        );
+    }
+
+    /// A Core address: the `go-core` test key's, which `forager-wallet`'s `families/core.rs` derives
+    /// from the key.
+    const CORE_VECTOR: &str = "cb82a5fd22b9bee8b8ab877c86e0a2c21765e1d5bfc5";
+
+    #[test]
+    fn detects_core() {
+        assert_eq!(detect_family(CORE_VECTOR), Some(Family::Core));
+        assert_eq!(check(CORE_VECTOR, Family::Core), Verdict::Ok);
+    }
+
+    #[test]
+    fn a_core_address_with_a_wrong_checksum_is_not_classified() {
+        assert_ne!(
+            detect_family(&CORE_VECTOR.replace("cb82", "cb83")),
+            Some(Family::Core)
+        );
+        assert_ne!(detect_family(&CORE_VECTOR[..43]), Some(Family::Core));
+    }
+
+    /// A Midstate address: the official wallet's MSS address of a throwaway seed (tree height 3),
+    /// which `forager-wallet`'s `families/midstate.rs` derives from the seed.
+    const MIDSTATE_VECTOR: &str =
+        "0f2b5822f1368fd98c2fe27c8d7d9dba34ddeaea4f58d3ca07587b92333e99a1fc59f5d4";
+
+    #[test]
+    fn detects_midstate() {
+        assert_eq!(detect_family(MIDSTATE_VECTOR), Some(Family::Midstate));
+        assert_eq!(check(MIDSTATE_VECTOR, Family::Midstate), Verdict::Ok);
+    }
+
+    #[test]
+    fn a_midstate_address_with_a_wrong_checksum_or_shape_is_not_classified() {
+        let flipped = MIDSTATE_VECTOR.replacen("0f2b", "1f2b", 1);
+        assert_ne!(detect_family(&flipped), Some(Family::Midstate));
+        assert_ne!(
+            detect_family(&MIDSTATE_VECTOR[..71]),
+            Some(Family::Midstate)
+        );
+        assert_ne!(
+            detect_family(&MIDSTATE_VECTOR[..64]),
+            Some(Family::Midstate)
+        );
+        assert_ne!(
+            detect_family(&MIDSTATE_VECTOR.to_ascii_uppercase()),
+            Some(Family::Midstate)
+        );
     }
 }
