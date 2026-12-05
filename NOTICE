@@ -59,6 +59,11 @@ crates/wallet/src/families/nexa.rs and the Nexa known-answer tests use facts and
 from Nexa, https://gitlab.com/nexa/nexa and https://github.com/nexa/libnexa-ts, licensed under the
 MIT licence. The code is written from those projects' published constants and vectors, not copied.
 
+crates/wallet/src/families/ironfish.rs and the Iron Fish known-answer test use facts and two test
+vectors from Iron Fish, https://github.com/iron-fish/ironfish, whose licence is MPL-2.0. Only facts
+(constants, personalization strings, vectors) were taken; no source file was copied or ported, and
+the Jubjub arithmetic and BLAKE2s are this repository's own.
+
 crates/wallet/src/families/snap.rs and the Snap known-answer test use facts and a test vector from
 Snap Coin, https://github.com/snap-coin/snap-coin, licensed under MIT OR Apache-2.0 (used here under
 Apache-2.0). The code is written from that project's published encoding and vector, not copied.

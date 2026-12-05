@@ -31,6 +31,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bip39;
+mod blake2s;
 pub mod cli;
 mod curves;
 mod families;
@@ -253,6 +254,11 @@ pub fn address_from_secret_kind(
         let seed = families::proxima::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
         return Ok(proxima_wallet(&spec, &seed));
     }
+    // An Iron Fish spending key is any 32 bytes, written as 64 hex.
+    if spec.family() == Family::IronFish {
+        let sk = families::ironfish::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        return ironfish_wallet(&spec, &sk);
+    }
     // A Snap secret is an Ed25519 seed, as 64 hex characters or as Snap's own base-36 text.
     if spec.family() == Family::Snap {
         let seed = families::snap::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
@@ -345,6 +351,19 @@ pub fn generate(coin: &str, net: Network) -> Result<Wallet, WalletError> {
         let w = proxima_wallet(&spec, &seed);
         zeroize::Zeroize::zeroize(&mut seed);
         return Ok(w);
+    }
+    if spec.family() == Family::IronFish {
+        // 32 uniform bytes, as Iron Fish draws a spending key. A key whose incoming view key is
+        // zero has probability about 2^-251; draw again rather than report it.
+        loop {
+            let mut sk = [0u8; 32];
+            getrandom::fill(&mut sk).map_err(|_| WalletError::Entropy)?;
+            let w = ironfish_wallet(&spec, &sk);
+            zeroize::Zeroize::zeroize(&mut sk);
+            if let Ok(w) = w {
+                return Ok(w);
+            }
+        }
     }
     if spec.family() == Family::Snap {
         // 32 uniform bytes, as Snap draws an Ed25519 seed. No rejection sampling.
@@ -494,6 +513,20 @@ fn proxima_wallet(spec: &coins::CoinSpec, seed: &[u8; 32]) -> Wallet {
         secret_hex: hexbytes::encode(seed),
         secret_std: SecretStd::RawHex(hexbytes::encode(seed)),
     }
+}
+
+/// Assemble the [`Wallet`] for an Iron Fish spending key, as the 64 lowercase hex characters the
+/// official wallet exports. Iron Fish addresses are network-agnostic, so there is no `net`. Fails
+/// only for the one key whose incoming view key is zero, which no honest generator produces.
+fn ironfish_wallet(spec: &coins::CoinSpec, sk: &[u8; 32]) -> Result<Wallet, WalletError> {
+    let addr = families::ironfish::address_bytes(sk).ok_or(WalletError::PrivKeyOutOfRange)?;
+    Ok(Wallet {
+        coin: spec.ticker,
+        address: hexbytes::encode(&addr),
+        privkey: *sk,
+        secret_hex: hexbytes::encode(sk),
+        secret_std: SecretStd::RawHex(hexbytes::encode(sk)),
+    })
 }
 
 /// Assemble the [`Wallet`] for a Snap Ed25519 seed, as the 64 lowercase hex characters of the
@@ -755,6 +788,9 @@ pub(crate) fn dispatch(
         // Proxima likewise: the input bytes are the Ed25519 seed, `d` is unused, and the public
         // entry points route around this arm (see `proxima_wallet`).
         coins::FamilyParams::Proxima => families::proxima::address(priv32),
+        // Iron Fish likewise: the input bytes are the spending key, `d` is unused, and the public
+        // entry points route around this arm (see `ironfish_wallet`).
+        coins::FamilyParams::IronFish => families::ironfish::address(priv32),
         // Snap likewise: the input bytes are the Ed25519 seed, `d` is unused, and the public entry
         // points route around this arm (see `snap_wallet`).
         coins::FamilyParams::Snap => families::snap::address(priv32),
@@ -2869,5 +2905,27 @@ mod tests {
         let g = generate("snap", Network::Mainnet).unwrap();
         let g2 = address_from_secret("snap", &g.secret_hex, Network::Mainnet).unwrap();
         assert_eq!(g2.address, g.address);
+    }
+
+    /// Iron Fish through the public seam: the first fixture of the reference repository's
+    /// `json.test.ts`, with detection.
+    #[test]
+    fn ironfish_spending_key_through_the_public_seam() {
+        const SK: &str = "9e02be4c932ebc09c1eba0273a0ea41344615097222a5fb8a8787fba0db1a8fa";
+        const ADDR: &str = "471325ab136b883fe3dacff0f288153a9669dd4bae3d73b6578b33722a3bd22c";
+        let w = address_from_secret("iron", SK, Network::Mainnet).unwrap();
+        assert_eq!(w.coin, "iron");
+        assert_eq!(w.address, ADDR);
+        assert_eq!(w.secret_hex, SK);
+        assert_eq!(detect_family(&w.address), Some(Family::IronFish));
+        assert_eq!(check(&w.address, Family::IronFish), Verdict::Ok);
+        assert_eq!(
+            address_from_secret("iron", &SK[..62], Network::Mainnet).err(),
+            Some(WalletError::BadPrivKeyHex)
+        );
+        let g = generate("iron", Network::Mainnet).unwrap();
+        let again = address_from_secret("iron", &g.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, g.address);
+        assert_eq!(g.address.len(), 64);
     }
 }

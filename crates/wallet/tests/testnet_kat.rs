@@ -258,6 +258,8 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         | coins::FamilyParams::Proxima
         // Snap: one address form on every network.
         | coins::FamilyParams::Snap
+        // Iron Fish: one address form on every network.
+        | coins::FamilyParams::IronFish
         | coins::FamilyParams::Ethereum => false,
     }
 }

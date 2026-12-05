@@ -423,6 +423,10 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         coins::FamilyParams::Snap => Leading::Undecided(
             "a base-36 integer of a free 32-byte key has no fixed lead".to_string(),
         ),
+        // 64 hex characters of a Jubjub point encoding: every character is hash-dependent.
+        coins::FamilyParams::IronFish => Leading::Undecided(
+            "a hex-encoded curve point of a free key has no fixed lead".to_string(),
+        ),
         coins::FamilyParams::Decred => shared_leading_characters(
             &base58::encode(&payload_end(
                 &forager_addr::coins::DECRED_P2PKH_VERSION,

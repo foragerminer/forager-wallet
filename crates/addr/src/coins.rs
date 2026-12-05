@@ -107,6 +107,9 @@ pub enum Family {
     /// Snap Coin (SNAP): the 32-byte Ed25519 public key as a lowercase base-36 integer, 49 or 50
     /// characters for all but about one key in thirty. No prefix and **no checksum**.
     Snap,
+    /// Iron Fish (IRON): the 32-byte Jubjub encoding of `ivk · P` as 64 lowercase hex characters.
+    /// No diversifier, no prefix and **no checksum**.
+    IronFish,
 }
 
 /// Zano's normal-address network prefix, `0xc5` (`Zx…`): `CURRENCY_PUBLIC_ADDRESS_BASE58_PREFIX`
@@ -205,6 +208,9 @@ pub const PROXIMA_HEX_LEN: usize = 64;
 /// The two lengths of a Snap address that all but about one key in thirty has: 32 bytes written in
 /// base 36 need 49 or 50 characters unless the key's leading byte is small.
 pub const SNAP_ADDRESS_LENS: [usize; 2] = [49, 50];
+
+/// Hex characters of an Iron Fish public address, a 32-byte Jubjub point encoding.
+pub const IRONFISH_ADDRESS_HEX_LEN: usize = 64;
 
 /// WIF version byte of a Nexa mainnet private key (`SECRET_KEY`, 35), which opens `6`.
 pub const NEXA_WIF_VERSION: u8 = 35;
@@ -392,6 +398,8 @@ pub enum FamilyParams {
     Proxima,
     /// Snap has no per-coin parameters: the address is the public key in base 36 on every network.
     Snap,
+    /// Iron Fish has no per-coin parameters: one address form on every network.
+    IronFish,
 }
 
 impl FamilyParams {
@@ -423,6 +431,7 @@ impl FamilyParams {
             FamilyParams::Nexa => Family::Nexa,
             FamilyParams::Proxima => Family::Proxima,
             FamilyParams::Snap => Family::Snap,
+            FamilyParams::IronFish => Family::IronFish,
         }
     }
 
@@ -1385,6 +1394,18 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::Snap,
     },
+    // ---- Iron Fish family ----
+    // Iron Fish (IRON): Sapling-style Jubjub keys with Iron Fish's personalizations. The address is
+    // the 64-hex encoding of ivk * P, with no diversifier, prefix or checksum; the secret is the
+    // 32-byte spending key as 64 hex. Source: iron-fish/ironfish@c5c3c22b (MPL-2.0, facts and
+    // vectors only) ironfish-rust/src/keys, ironfish-zkp/src/constants.rs and the key fixtures of
+    // ironfish/src/wallet/exporter/encoders/json.test.ts.
+    CoinSpec {
+        ticker: "iron",
+        name: "Iron Fish",
+        hd_slip44: None,
+        params: FamilyParams::IronFish,
+    },
     // ---- Xelis family ----
     // Xelis (XEL): address = bech32 (classic constant) with `:` as the separator, HRP "xel"
     // (testnet "xet"), over `compressed_ristretto(s^-1 * H) ‖ 0x00`. The private key is a
@@ -2044,6 +2065,17 @@ pub static TOKEN_GRAMMAR: &[TokenSyntax] = &[
         ),
     },
     TokenSyntax {
+        family: "ironfish",
+        keys: &[],
+        flags: &[],
+        syntax: "ironfish:",
+        example: "ironfish:",
+        caveat: Some(
+            "An Iron Fish address has no checksum: a mistyped address is still well-formed and its\n\
+             funds are lost.",
+        ),
+    },
+    TokenSyntax {
         family: "decred",
         keys: &[],
         flags: &[],
@@ -2193,6 +2225,7 @@ pub fn parse_token(token: &str) -> Result<CoinSpec, String> {
         "nexa" => FamilyParams::Nexa,
         "proxima" => FamilyParams::Proxima,
         "snap" => FamilyParams::Snap,
+        "ironfish" => FamilyParams::IronFish,
         // Unreachable while `TOKEN_GRAMMAR` and this match list the same families — the lookup above
         // already rejected any name the grammar does not carry.  Report it instead of panicking, so a
         // grammar row added without an arm here degrades to a clear message; the
@@ -2595,6 +2628,7 @@ mod tests {
                 FamilyParams::Nexa => Family::Nexa,
                 FamilyParams::Proxima => Family::Proxima,
                 FamilyParams::Snap => Family::Snap,
+                FamilyParams::IronFish => Family::IronFish,
             };
             assert_eq!(spec.family(), expected, "{}", spec.ticker);
         }

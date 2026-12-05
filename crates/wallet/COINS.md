@@ -130,6 +130,7 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `nexa` | Nexa | Nexa (P2PKT, CashAddr) | `nexa:nqtsq5g5…` | — |
 | `prox` | Proxima | Proxima (a/ holder id) | `a/…` | — |
 | `snap` | Snap Coin | Snap (base-36 key) | no fixed prefix | — |
+| `iron` | Iron Fish | Iron Fish (Jubjub, 64 hex) | no fixed prefix | — |
 | `sugar` | Sugarchain | SegWit v0 | `sugar1q…` | — |
 | `advc` | AdventureCoin | SegWit v0 | `advc1q…` | — |
 | `mgpc` | Magpiecoin | SegWit v0 | `mgpc1q…` | — |
@@ -396,6 +397,20 @@ These rows need a word of explanation:
   README prints for it, plus RFC 8032 test 1 for the seed-to-key step. Liveness is only weakly
   shown: a pool lists the coin, and the reference crate was last updated 2026-03-29. **Not
   checked:** importing a printed key into a Snap wallet, and a live pool payout.
+- **`iron`** — Iron Fish. Keys are Sapling-style Jubjub keys with Iron Fish's own personalization
+  strings (BLAKE2b-512 `Iron Fish Money `, BLAKE2s-256 `Zcashivk`). The address is the 32-byte
+  Jubjub encoding of `ivk · P` as 64 lowercase hex characters, with no diversifier, no prefix and
+  **no checksum**: a mistyped address is still well-formed and its funds are lost. The secret is
+  the 32-byte spending key as 64 hex. Detection is shape only (`forager-addr` carries no curve
+  arithmetic), and a 64-hex private key pasted in place of an address has the same shape. The
+  point arithmetic is this crate's own `num-bigint` code, variable-time and run once per key; the
+  generators `G`, `H` and `P` are written as coordinates and BLAKE2s is written out in full, with no
+  new dependency. Source, facts and vectors only (the reference repository is MPL-2.0, so no code was
+  taken): `iron-fish/ironfish@c5c3c22b` `ironfish-rust/src/keys`, `ironfish-zkp/src/constants.rs`,
+  and the two spending-key and address pairs of
+  `ironfish/src/wallet/exporter/encoders/json.test.ts`. Liveness is uncertain: the repository was
+  active on 2026-10-30, and Kryptex announced it would drop IRON on 2026-11-10. **Not checked:**
+  importing a printed key into the official wallet, a mnemonic phrase, and a live pool payout.
 - **`qu`, `pinch`** — Ethereum's address and key, unchanged (plain EIP-55, no chain-specific
   checksum). Quinvium is chain id 52401 and Pinch is 5261646; neither is a parameter here, because
   an Ethereum address is the same on every chain. The vectors are Ethereum's own (privkey 1 gives

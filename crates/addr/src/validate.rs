@@ -27,10 +27,10 @@ use sha2::{Digest, Sha256};
 use crate::codec::{base58, bech32, cashaddr, conflux, cryptonote, nock, tari};
 use crate::coins::{
     Family, FamilyParams, COINS, DECRED_P2PKH_VERSION, EPICBOX_VERSION, GROESTLCOIN_HRP,
-    GROESTLCOIN_P2PKH_VERSION, GROESTLCOIN_P2PKH_VERSION_TESTNET, NEXA_P2PKT_HEADER, NEXA_PREFIX,
-    NOID_ADDRESS_LEN, NOID_HRP, PROXIMA_HEX_LEN, PROXIMA_PREFIX, QUANTUS_SS58_PREFIX,
-    SNAP_ADDRESS_LENS, TARI_NETWORK_MAINNET, XELIS_HRP, XELIS_HRP_TESTNET, XELIS_SEPARATOR,
-    ZANO_ADDRESS_PREFIX, ZANO_AUDITABLE_ADDRESS_PREFIX,
+    GROESTLCOIN_P2PKH_VERSION, GROESTLCOIN_P2PKH_VERSION_TESTNET, IRONFISH_ADDRESS_HEX_LEN,
+    NEXA_P2PKT_HEADER, NEXA_PREFIX, NOID_ADDRESS_LEN, NOID_HRP, PROXIMA_HEX_LEN, PROXIMA_PREFIX,
+    QUANTUS_SS58_PREFIX, SNAP_ADDRESS_LENS, TARI_NETWORK_MAINNET, XELIS_HRP, XELIS_HRP_TESTNET,
+    XELIS_SEPARATOR, ZANO_ADDRESS_PREFIX, ZANO_AUDITABLE_ADDRESS_PREFIX,
 };
 
 /// Characters in a Warthog address: 24 bytes (`hash160(20) ‖ checksum(4)`), two nibbles each.
@@ -341,6 +341,18 @@ pub fn detect_family(addr: &str) -> Option<Family> {
         return Some(Family::Snap);
     }
 
+    // 11. Iron Fish: exactly 64 lowercase hex characters, the encoding of a Jubjub point. As with
+    //     Snap there is no checksum and no prefix, and `forager-addr` carries no curve arithmetic,
+    //     so whether the point is on the curve is not checked: the shape is the whole test, which
+    //     makes this the other weak arm. A 64-hex private key pasted in place of an address has
+    //     the same shape. The derivation side is `forager-wallet`'s `families/ironfish.rs`.
+    if a.len() == IRONFISH_ADDRESS_HEX_LEN
+        && a.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Some(Family::IronFish);
+    }
+
     None
 }
 
@@ -467,6 +479,7 @@ pub fn family_name(f: Family) -> &'static str {
         Family::Nexa => "Nexa (nexa: CashAddr, P2PKT)",
         Family::Proxima => "Proxima (a/ + holder id hex, no checksum)",
         Family::Snap => "Snap Coin (base-36 public key, no checksum)",
+        Family::IronFish => "Iron Fish (64 hex, Jubjub point, no checksum)",
     }
 }
 
@@ -2695,6 +2708,36 @@ mod tests {
         assert_ne!(
             detect_family("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"),
             Some(Family::Snap)
+        );
+    }
+
+    /// Iron Fish addresses from the `json.test.ts` key fixtures of the reference repository. The
+    /// derivation side is `forager-wallet`'s `families/ironfish.rs`.
+    const IRONFISH_VECTORS: [&str; 2] = [
+        "471325ab136b883fe3dacff0f288153a9669dd4bae3d73b6578b33722a3bd22c",
+        "c121b2b9c39a6613ea04c960a8a4b942ebf8ad366df853c5b97f3cc09c51b502",
+    ];
+
+    #[test]
+    fn detects_ironfish() {
+        for a in IRONFISH_VECTORS {
+            assert_eq!(detect_family(a), Some(Family::IronFish), "{a}");
+            assert_eq!(check(a, Family::IronFish), Verdict::Ok, "{a}");
+        }
+    }
+
+    #[test]
+    fn a_wrongly_shaped_ironfish_address_is_not_classified() {
+        let a = IRONFISH_VECTORS[0];
+        assert_ne!(
+            detect_family(&a.to_ascii_uppercase()),
+            Some(Family::IronFish)
+        );
+        assert_ne!(detect_family(&a[..62]), Some(Family::IronFish));
+        assert_ne!(detect_family(&format!("{a}0")), Some(Family::IronFish));
+        assert_ne!(
+            detect_family(&format!("{}g", &a[..63])),
+            Some(Family::IronFish)
         );
     }
 }
