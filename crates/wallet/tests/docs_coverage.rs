@@ -151,11 +151,16 @@ fn mint(ticker: &str, secret: &str) -> String {
     const QUAI_KEY: &str = "1fc6218883bef255c4a260ad754511db8ffa0fd9053c8ccfd7f9675682fc9233";
     // A QRL secret is a 51-byte hexseed: the generator's own descriptor, then the 32-byte key
     // padded to the 48-byte seed.
-    let qrl;
+    let (qrl, core);
     let secret = match coins::lookup(ticker) {
         Some(s) if s.family() == Family::Qrl => {
             qrl = format!("010500{secret}{}", "0".repeat(32));
             &qrl
+        }
+        // A Core secret is a 57-byte Ed448 key, so the 32-byte key is padded to 57 bytes.
+        Some(s) if s.family() == Family::Core => {
+            core = format!("{secret}{}", "0".repeat(50));
+            &core
         }
         Some(s) if s.family() == Family::Tari => &secret[secret.len() - 32..],
         Some(s) if matches!(s.params, coins::FamilyParams::Quai) => QUAI_KEY,

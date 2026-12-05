@@ -1,6 +1,6 @@
 # Forager Wallet
 
-**Offline payout-address and key generation for 69 cryptocurrencies.** No pool, no GPU, no network.
+**Offline payout-address and key generation for 93 cryptocurrencies.** No pool, no GPU, no network.
 
 ```sh
 cargo install forager-wallet
@@ -116,11 +116,11 @@ open-source reference code — so publishing costs nothing and buys a claim that
 
 ## Supported coins
 
-69 coins across twenty address families: Taproot (bech32m), SegWit v0 (bech32), P2PKH
+93 coins across twenty-five address families: Taproot (bech32m), SegWit v0 (bech32), P2PKH
 (base58check), Ethereum (EIP-55), CryptoNote/Monero, Kaspa-family (CashAddr), Ergo, Alephium, XDAG,
 Warthog, Epic Cash epicbox, Conflux Core Space (CIP-37), Parano1d, Quantus (SS58), Nockchain
-(base58 of a Tip5 digest), Xelis (bech32 `xel:`), Tari (base58 dual address), Zano (`Zx…`), QRL (`Q…`, XMSS) and Decred (base58check under a BLAKE-256 checksum). Two curves, secp256k1 and Ed25519, carry all
-of them but Parano1d, whose address is a Poseidon2b hash of the secret itself, Quantus, whose
+(base58 of a Tip5 digest), Xelis (bech32 `xel:`), Tari (base58 dual address), Zano (`Zx…`), QRL (`Q…`, XMSS), Decred (base58check under a BLAKE-256 checksum), Nexa (CashAddr `nexa:`), Proxima (`a/` and a BLAKE2b-256 hash), Snap Coin (base-36 public key), Iron Fish (a Jubjub point as hex) and Core (`cb…`, Ed448 with an ICAN checksum). Three curves, secp256k1, Ed25519 and Ed448, carry all
+of them but Jubjub (Iron Fish), Parano1d, whose address is a Poseidon2b hash of the secret itself, Quantus, whose
 address hashes an ML-DSA-87 public key, Nockchain, whose key lives on the Cheetah curve over a
 degree-6 extension of the Goldilocks field, Xelis and Tari, whose keys are Ristretto255 points, and QRL, whose address is the root of an XMSS
 hash tree (no curve). For `noid`
@@ -131,7 +131,7 @@ is the 32-byte ML-DSA-87 seed. For `nock` it is a 24-word BIP39 mnemonic, restor
 `restore --mnemonic`. For `zano` it is the 26-word Zano seed phrase the official wallet restores
 from, restored here with `restore --mnemonic`. For `qrl` it is the 102-hex-character hexseed the
 official QRL wallets open. For `dcr` it is a `Pm…` WIF, and `--hd` is refused because
-Decred wallets seed from a 33-word list, not BIP39. **XMSS keys are stateful: import a QRL hexseed into one wallet only and
+Decred wallets seed from a 33-word list, not BIP39. For `iron` it is the 64-hex spending key, for `xcb` the 114-hex Ed448 private key, and for `snap` and `prox` the 32-byte Ed25519 seed. Snap, Proxima and Iron Fish addresses have no checksum, so a mistyped one is still well-formed. **XMSS keys are stateful: import a QRL hexseed into one wallet only and
 never sign from two copies of it.**
 
 **[crates/wallet/COINS.md](crates/wallet/COINS.md)** documents every coin with its address form and

@@ -11,6 +11,8 @@ forager-wallet restore <secret-or-wif> --coin btc         # re-derive from a key
 forager-wallet restore --mnemonic "<12–24 words>" --coin btc
 forager-wallet new --coin nock                            # Nockchain: 24-word phrase + v1 address
 forager-wallet new --coin dcr                             # Decred: Ds… address + Pm… WIF (no --hd)
+forager-wallet new --coin xcb                             # Core: cb… address + 57-byte Ed448 key
+forager-wallet new --coin nexa                            # Nexa: nexa:… address + WIF
 ```
 
 `--hd` derives from a BIP39 mnemonic. A phrase this tool **mints** is always 24 words (256-bit
