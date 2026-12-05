@@ -284,13 +284,12 @@ takes from several seconds to a few minutes."
             "twice. This tool only makes the address. The official wallet (ciphernom/midstate)"
         );
         println!("must hold the key and track the leaf counter: restore the phrase there with");
-        println!("`midstate wallet restore`, which rescans the chain for the leaves already used.");
-        println!(
-            "Never sign from two copies of the wallet. Before mining, restore the phrase in the"
-        );
-        println!(
-            "official wallet and confirm that its MSS address (tree 0, height 10) is this one."
-        );
+        println!("`midstate wallet restore`, on a fully synced node. Before each signature the");
+        println!("wallet asks its node for the leaves already used, and it does not sign without");
+        println!("one. Keep one live copy: retire the old copy before a restore, and never sign");
+        println!("from two copies. The network does not yet reject a reused leaf.");
+        println!("Before mining, restore the phrase in the official wallet and confirm that its");
+        println!("MSS address (tree 0, height 10) is this one.");
     }
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Core) {
         println!();

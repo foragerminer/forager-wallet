@@ -434,8 +434,11 @@ These rows need a word of explanation:
   takes that hex, with an optional `@<height>` (1 to 20) for a tree of another height, or
   `--mnemonic`. **MSS is stateful.** A spend uses a leaf once and never again, so the wallet that
   spends must keep the leaf counter. This tool only makes the address, and the official wallet
-  (`midstate wallet restore`, which rediscovers trees 0 to 3 of height 10 and rescans the chain for
-  used leaves) must own the key. Building the height-10 tree is 1.2 billion BLAKE3 steps, spread
+  (`midstate wallet restore`, which rediscovers trees 0 to 3 of height 10) must own the key. Restore
+  and spend only on a fully synced node: before each signature the wallet asks its node for the
+  leaves the chain and mempool already used, and it does not sign without one. Keep one live copy,
+  retire the old copy before a restore, and never sign from two copies. The network does not yet
+  reject a reused leaf (`REUSE_ENFORCE_ACTIVATION_HEIGHT` is `u64::MAX` at the pinned commit). Building the height-10 tree is 1.2 billion BLAKE3 steps, spread
   over the cores: seconds to a few minutes. BLAKE3 is a clean-room single-chunk implementation in
   `forager-addr` (no new crate), checked against the official crate. Source, facts and vectors only
   (`ciphernom/midstate@68514c84`, GPL-3.0, no code taken): the derivation was pinned by vectors from

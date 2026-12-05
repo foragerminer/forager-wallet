@@ -22,7 +22,8 @@
 //! **MSS is stateful.** Every spend uses one leaf once, and a leaf must never sign twice. This
 //! module makes the address and nothing else: the wallet that spends from it must keep the leaf
 //! counter, and that wallet is the official one. Restoring the phrase there rediscovers the
-//! address and, by scanning the chain, the leaves already spent.
+//! address. Before each signature the official wallet asks its node for the leaves already used,
+//! so restore and spend only on a fully synced node, and keep one live copy.
 
 use zeroize::Zeroizing;
 
