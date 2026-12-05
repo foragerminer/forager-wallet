@@ -10,6 +10,7 @@ pub(crate) mod ethereum;
 pub(crate) mod groestlcoin;
 pub(crate) mod ironfish;
 pub(crate) mod midstate;
+pub(crate) mod neb;
 pub(crate) mod nexa;
 pub(crate) mod nock;
 pub(crate) mod noid;
