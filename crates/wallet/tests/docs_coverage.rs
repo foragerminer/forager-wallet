@@ -417,6 +417,12 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         // `"a/" ‖ hex(holder id)`: the prefix is a constant, and the first hex digit is a hash
         // output, so `a/` is all that is forced.
         coins::FamilyParams::Proxima => Leading::Forced(coins::PROXIMA_PREFIX.to_string()),
+        // Lowercase base 36 of the public key as an integer: the leading digit depends on the key
+        // (and the string can be shorter for a small key), so nothing is forced and nothing is
+        // documented. See `UNDECIDED_BY_ANALYSIS`.
+        coins::FamilyParams::Snap => Leading::Undecided(
+            "a base-36 integer of a free 32-byte key has no fixed lead".to_string(),
+        ),
         coins::FamilyParams::Decred => shared_leading_characters(
             &base58::encode(&payload_end(
                 &forager_addr::coins::DECRED_P2PKH_VERSION,

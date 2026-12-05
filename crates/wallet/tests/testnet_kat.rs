@@ -256,6 +256,8 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         | coins::FamilyParams::Nexa
         // Proxima: one address form on every network.
         | coins::FamilyParams::Proxima
+        // Snap: one address form on every network.
+        | coins::FamilyParams::Snap
         | coins::FamilyParams::Ethereum => false,
     }
 }

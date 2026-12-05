@@ -253,6 +253,11 @@ pub fn address_from_secret_kind(
         let seed = families::proxima::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
         return Ok(proxima_wallet(&spec, &seed));
     }
+    // A Snap secret is an Ed25519 seed, as 64 hex characters or as Snap's own base-36 text.
+    if spec.family() == Family::Snap {
+        let seed = families::snap::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        return Ok(snap_wallet(&spec, &seed));
+    }
     // A Nockchain master secret key is a scalar of its own curve, range-checked against that
     // curve's order and not secp256k1's.
     if spec.family() == Family::Nock {
@@ -338,6 +343,14 @@ pub fn generate(coin: &str, net: Network) -> Result<Wallet, WalletError> {
         let mut seed = [0u8; 32];
         getrandom::fill(&mut seed).map_err(|_| WalletError::Entropy)?;
         let w = proxima_wallet(&spec, &seed);
+        zeroize::Zeroize::zeroize(&mut seed);
+        return Ok(w);
+    }
+    if spec.family() == Family::Snap {
+        // 32 uniform bytes, as Snap draws an Ed25519 seed. No rejection sampling.
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).map_err(|_| WalletError::Entropy)?;
+        let w = snap_wallet(&spec, &seed);
         zeroize::Zeroize::zeroize(&mut seed);
         return Ok(w);
     }
@@ -477,6 +490,19 @@ fn proxima_wallet(spec: &coins::CoinSpec, seed: &[u8; 32]) -> Wallet {
     Wallet {
         coin: spec.ticker,
         address: families::proxima::address(seed),
+        privkey: *seed,
+        secret_hex: hexbytes::encode(seed),
+        secret_std: SecretStd::RawHex(hexbytes::encode(seed)),
+    }
+}
+
+/// Assemble the [`Wallet`] for a Snap Ed25519 seed, as the 64 lowercase hex characters of the
+/// seed. Snap writes the same key in base 36, which the CLI prints. Snap addresses are
+/// network-agnostic, so there is no `net`.
+fn snap_wallet(spec: &coins::CoinSpec, seed: &[u8; 32]) -> Wallet {
+    Wallet {
+        coin: spec.ticker,
+        address: families::snap::address(seed),
         privkey: *seed,
         secret_hex: hexbytes::encode(seed),
         secret_std: SecretStd::RawHex(hexbytes::encode(seed)),
@@ -729,6 +755,9 @@ pub(crate) fn dispatch(
         // Proxima likewise: the input bytes are the Ed25519 seed, `d` is unused, and the public
         // entry points route around this arm (see `proxima_wallet`).
         coins::FamilyParams::Proxima => families::proxima::address(priv32),
+        // Snap likewise: the input bytes are the Ed25519 seed, `d` is unused, and the public entry
+        // points route around this arm (see `snap_wallet`).
+        coins::FamilyParams::Snap => families::snap::address(priv32),
         // Quantus likewise: the input bytes are the ML-DSA-87 seed, and `d` is unused.
         coins::FamilyParams::Quantus => families::quantus::address(priv32),
         // Nockchain: the input bytes are the master secret key, range-checked against the Cheetah
@@ -2807,5 +2836,38 @@ mod tests {
         let g = generate("prox", Network::Mainnet).unwrap();
         let again = address_from_secret("prox", &g.secret_hex, Network::Mainnet).unwrap();
         assert_eq!(again.address, g.address);
+    }
+
+    /// Snap through the public seam: RFC 8032 test 1 as the seed, in hex and in Snap's base-36 text,
+    /// and every generated address detected as Snap.
+    #[test]
+    fn snap_seed_through_the_public_seam() {
+        const SEED: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        let w = address_from_secret("snap", SEED, Network::Mainnet).unwrap();
+        assert_eq!(w.coin, "snap");
+        assert_eq!(w.secret_hex, SEED);
+        assert_eq!(detect_family(&w.address), Some(Family::Snap));
+        let text = families::snap::private_key_text(&hexbytes::hex32(SEED));
+        let again = address_from_secret("snap", &text, Network::Mainnet).unwrap();
+        assert_eq!(again.address, w.address);
+        assert_eq!(
+            address_from_secret("snap", "", Network::Mainnet).err(),
+            Some(WalletError::BadPrivKeyHex)
+        );
+        // Detection finds every generated address, short ones aside (about one key in thirty).
+        let mut found = 0;
+        for i in 1u32..=40 {
+            let g = address_from_secret("snap", &format!("{i:064x}"), Network::Mainnet).unwrap();
+            if detect_family(&g.address) == Some(Family::Snap) {
+                found += 1;
+            }
+        }
+        assert!(
+            found >= 36,
+            "only {found} of 40 generated addresses were detected"
+        );
+        let g = generate("snap", Network::Mainnet).unwrap();
+        let g2 = address_from_secret("snap", &g.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(g2.address, g.address);
     }
 }

@@ -29,8 +29,8 @@ use crate::coins::{
     Family, FamilyParams, COINS, DECRED_P2PKH_VERSION, EPICBOX_VERSION, GROESTLCOIN_HRP,
     GROESTLCOIN_P2PKH_VERSION, GROESTLCOIN_P2PKH_VERSION_TESTNET, NEXA_P2PKT_HEADER, NEXA_PREFIX,
     NOID_ADDRESS_LEN, NOID_HRP, PROXIMA_HEX_LEN, PROXIMA_PREFIX, QUANTUS_SS58_PREFIX,
-    TARI_NETWORK_MAINNET, XELIS_HRP, XELIS_HRP_TESTNET, XELIS_SEPARATOR, ZANO_ADDRESS_PREFIX,
-    ZANO_AUDITABLE_ADDRESS_PREFIX,
+    SNAP_ADDRESS_LENS, TARI_NETWORK_MAINNET, XELIS_HRP, XELIS_HRP_TESTNET, XELIS_SEPARATOR,
+    ZANO_ADDRESS_PREFIX, ZANO_AUDITABLE_ADDRESS_PREFIX,
 };
 
 /// Characters in a Warthog address: 24 bytes (`hash160(20) ‖ checksum(4)`), two nibbles each.
@@ -332,7 +332,28 @@ pub fn detect_family(addr: &str) -> Option<Family> {
         return Some(Family::Nock);
     }
 
+    // 10. Snap Coin: 49 or 50 lowercase base-36 characters standing for a value below 2^256. There
+    //     is no checksum and no prefix, so this is the weakest arm and it comes last: every other
+    //     family has had its chance first. The shape is the whole test. A mistyped Snap address is
+    //     still a Snap address, which `forager-wallet`'s grammar caveat says aloud. The derivation
+    //     side is its `families/snap.rs`.
+    if SNAP_ADDRESS_LENS.contains(&a.len()) && snap_shaped(a) {
+        return Some(Family::Snap);
+    }
+
     None
+}
+
+/// Whether `a` is lowercase base 36 (`0-9a-z`) standing for a value below 2^256, the shape of a
+/// Snap Coin address (the public key as a big-endian integer).
+///
+/// The bound is checked digit by digit against `2^256` written in base 36, so it needs no
+/// big-integer arithmetic: at the length of 2^256 itself the string must sort below it.
+fn snap_shaped(a: &str) -> bool {
+    const TWO_POW_256: &str = "6dp5qcb22im238nr3wvp0ic7q99w035jmy2iw7i6n43d37jtog";
+    a.bytes()
+        .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+        && (a.len() < TWO_POW_256.len() || a < TWO_POW_256)
 }
 
 /// Whether `a` is an Epic Cash epicbox address: `[epicbox://]<52 base58>[@host[:port]]`, where the
@@ -445,6 +466,7 @@ pub fn family_name(f: Family) -> &'static str {
         Family::Decred => "Decred (base58, BLAKE-256 checksum)",
         Family::Nexa => "Nexa (nexa: CashAddr, P2PKT)",
         Family::Proxima => "Proxima (a/ + holder id hex, no checksum)",
+        Family::Snap => "Snap Coin (base-36 public key, no checksum)",
     }
 }
 
@@ -2639,6 +2661,40 @@ mod tests {
         assert_ne!(
             detect_family(&format!("a/{}g", &a[2..65])),
             Some(Family::Proxima)
+        );
+    }
+
+    /// The Snap Coin dev wallet's address, printed in the reference README, and the address of
+    /// RFC 8032 test 1's public key. The derivation side is `forager-wallet`'s `families/snap.rs`.
+    const SNAP_VECTORS: [&str; 2] = [
+        "5wpj4mklmxjrvus1ct3b3idvrvfymjq255ne7jm0tspavqrfyz",
+        "5d88demtfm201uzjdadndjrxhc1rc3tgwwfffz91m9nt7oxyje",
+    ];
+
+    #[test]
+    fn detects_snap() {
+        for a in SNAP_VECTORS {
+            assert!(SNAP_ADDRESS_LENS.contains(&a.len()), "{a}");
+            assert_eq!(detect_family(a), Some(Family::Snap), "{a}");
+            assert_eq!(check(a, Family::Snap), Verdict::Ok, "{a}");
+        }
+    }
+
+    #[test]
+    fn a_wrongly_shaped_snap_address_is_not_classified() {
+        let a = SNAP_VECTORS[0];
+        assert_ne!(detect_family(&a.to_ascii_uppercase()), Some(Family::Snap));
+        assert_ne!(detect_family(&a[..48]), Some(Family::Snap));
+        assert_ne!(detect_family(&format!("{a}0")), Some(Family::Snap));
+        assert_ne!(detect_family(&a.replace('5', "-")), Some(Family::Snap));
+        // 50 characters at or above 2^256 do not fit 32 bytes.
+        assert_ne!(
+            detect_family("6dp5qcb22im238nr3wvp0ic7q99w035jmy2iw7i6n43d37jtog"),
+            Some(Family::Snap)
+        );
+        assert_ne!(
+            detect_family("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"),
+            Some(Family::Snap)
         );
     }
 }

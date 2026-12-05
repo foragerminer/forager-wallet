@@ -16,6 +16,7 @@ pub(crate) mod qrl;
 pub(crate) mod quai;
 pub(crate) mod quantus;
 pub(crate) mod segwitv0;
+pub(crate) mod snap;
 pub(crate) mod tari;
 pub(crate) mod warthog;
 pub(crate) mod xdag;

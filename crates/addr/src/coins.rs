@@ -104,6 +104,9 @@ pub enum Family {
     /// public key)`, the holder id of a signature lock. No checksum and no network prefix, 66
     /// characters in all.
     Proxima,
+    /// Snap Coin (SNAP): the 32-byte Ed25519 public key as a lowercase base-36 integer, 49 or 50
+    /// characters for all but about one key in thirty. No prefix and **no checksum**.
+    Snap,
 }
 
 /// Zano's normal-address network prefix, `0xc5` (`Zx…`): `CURRENCY_PUBLIC_ADDRESS_BASE58_PREFIX`
@@ -198,6 +201,10 @@ pub const PROXIMA_PREFIX: &str = "a/";
 
 /// Hex characters of a Proxima holder id, a 32-byte BLAKE2b-256 digest.
 pub const PROXIMA_HEX_LEN: usize = 64;
+
+/// The two lengths of a Snap address that all but about one key in thirty has: 32 bytes written in
+/// base 36 need 49 or 50 characters unless the key's leading byte is small.
+pub const SNAP_ADDRESS_LENS: [usize; 2] = [49, 50];
 
 /// WIF version byte of a Nexa mainnet private key (`SECRET_KEY`, 35), which opens `6`.
 pub const NEXA_WIF_VERSION: u8 = 35;
@@ -383,6 +390,8 @@ pub enum FamilyParams {
     /// Proxima has no per-coin parameters: the `a/` prefix is a protocol constant
     /// ([`PROXIMA_PREFIX`]) and the address has no network field.
     Proxima,
+    /// Snap has no per-coin parameters: the address is the public key in base 36 on every network.
+    Snap,
 }
 
 impl FamilyParams {
@@ -413,6 +422,7 @@ impl FamilyParams {
             FamilyParams::Decred => Family::Decred,
             FamilyParams::Nexa => Family::Nexa,
             FamilyParams::Proxima => Family::Proxima,
+            FamilyParams::Snap => Family::Snap,
         }
     }
 
@@ -1364,6 +1374,17 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::Proxima,
     },
+    // ---- Snap family ----
+    // Snap Coin (SNAP): address = lowercase base 36 of the 32-byte Ed25519 public key read as a
+    // big-endian integer; the private key is the seed written the same way. No prefix, no checksum.
+    // Source: snap-coin/snap-coin@b4e68eec (MIT OR Apache-2.0) src/crypto/keys.rs, and DEV_WALLET in
+    // src/core/economics.rs against the address its README prints.
+    CoinSpec {
+        ticker: "snap",
+        name: "Snap Coin",
+        hd_slip44: None,
+        params: FamilyParams::Snap,
+    },
     // ---- Xelis family ----
     // Xelis (XEL): address = bech32 (classic constant) with `:` as the separator, HRP "xel"
     // (testnet "xet"), over `compressed_ristretto(s^-1 * H) ‖ 0x00`. The private key is a
@@ -2012,6 +2033,17 @@ pub static TOKEN_GRAMMAR: &[TokenSyntax] = &[
         ),
     },
     TokenSyntax {
+        family: "snap",
+        keys: &[],
+        flags: &[],
+        syntax: "snap:",
+        example: "snap:",
+        caveat: Some(
+            "A Snap address has no checksum: a mistyped address is still well-formed and its\n\
+             funds are lost.",
+        ),
+    },
+    TokenSyntax {
         family: "decred",
         keys: &[],
         flags: &[],
@@ -2160,6 +2192,7 @@ pub fn parse_token(token: &str) -> Result<CoinSpec, String> {
         "decred" => FamilyParams::Decred,
         "nexa" => FamilyParams::Nexa,
         "proxima" => FamilyParams::Proxima,
+        "snap" => FamilyParams::Snap,
         // Unreachable while `TOKEN_GRAMMAR` and this match list the same families — the lookup above
         // already rejected any name the grammar does not carry.  Report it instead of panicking, so a
         // grammar row added without an arm here degrades to a clear message; the
@@ -2561,6 +2594,7 @@ mod tests {
                 FamilyParams::Decred => Family::Decred,
                 FamilyParams::Nexa => Family::Nexa,
                 FamilyParams::Proxima => Family::Proxima,
+                FamilyParams::Snap => Family::Snap,
             };
             assert_eq!(spec.family(), expected, "{}", spec.ticker);
         }

@@ -261,6 +261,17 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("Mimblewimble slates exchanged through epicbox, so receiving needs software");
         println!("that holds this key and speaks epicbox. Confirm with the pool before mining.");
     }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Snap) {
+        println!();
+        println!("The raw key is the 32-byte Ed25519 seed of a Snap wallet. Snap writes the same");
+        println!("key in base 36, which `restore` takes as well:");
+        if let Some(seed) = crate::families::snap::parse_secret(&w.secret_hex) {
+            println!("  {}", crate::families::snap::private_key_text(&seed));
+        }
+        println!("A Snap address has no checksum, so a mistyped one is still well-formed and its");
+        println!("funds are lost. Before mining, import the key into a Snap wallet and confirm");
+        println!("that it shows the same address.");
+    }
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Proxima) {
         println!();
         println!("The raw key is the 32-byte Ed25519 seed of a Proxima wallet. Proxima's own key");
@@ -622,6 +633,7 @@ fn family_label(family: Family) -> &'static str {
         Family::Decred => "Decred (Base58Check, BLAKE-256, two-byte version)",
         Family::Nexa => "Nexa (nexa: CashAddr, pay-to-public-key-template)",
         Family::Proxima => "Proxima (a/ + BLAKE2b-256 holder id, Ed25519; no checksum)",
+        Family::Snap => "Snap Coin (base-36 Ed25519 public key; no checksum)",
     }
 }
 
@@ -708,6 +720,15 @@ mod tests {
         .is_err());
         // Nockchain is not an HD coin.
         assert!(run(&argv(&["new", "--hd", "--coin", "nock"])).is_err());
+    }
+
+    #[test]
+    fn new_and_restore_snap() {
+        assert!(run(&argv(&["new", "--coin", "snap"])).is_ok());
+        let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        assert!(run(&argv(&["restore", seed, "--coin", "snap"])).is_ok());
+        assert!(run(&argv(&["restore", "ABC", "--coin", "snap"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "snap"])).is_err());
     }
 
     #[test]

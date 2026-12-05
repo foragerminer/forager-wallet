@@ -129,6 +129,7 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `dcr` | Decred | Decred | `Ds…` | — |
 | `nexa` | Nexa | Nexa (P2PKT, CashAddr) | `nexa:nqtsq5g5…` | — |
 | `prox` | Proxima | Proxima (a/ holder id) | `a/…` | — |
+| `snap` | Snap Coin | Snap (base-36 key) | no fixed prefix | — |
 | `sugar` | Sugarchain | SegWit v0 | `sugar1q…` | — |
 | `advc` | AdventureCoin | SegWit v0 | `advc1q…` | — |
 | `mgpc` | Magpiecoin | SegWit v0 | `mgpc1q…` | — |
@@ -384,6 +385,17 @@ These rows need a word of explanation:
   repository's own tutorial prints, and RFC 8032 test 1 for the seed-to-key step. Liveness: the
   repository was active on 2026-12-02, but no explorer or pool was reachable, so the chain is not
   independently confirmed. **Not checked:** importing a printed seed into a Proxima wallet.
+- **`snap`** — Snap Coin. The address is the 32-byte Ed25519 public key read as a big-endian integer
+  and written in lowercase base 36, with no prefix and **no checksum**: a mistyped address is still
+  well-formed and its funds are lost. It is 49 or 50 characters for all but about one key in
+  thirty, which is why no leading character is documented. The secret is the 32-byte RFC 8032
+  seed, shown as hex and as the base-36 text Snap prints; `restore` reads either. Detection is
+  the weakest arm of the classifier (shape only), so it runs last. Network-agnostic. Source, facts
+  and vectors only (`MIT OR Apache-2.0`): `snap-coin/snap-coin@b4e68eec` `src/crypto/keys.rs` and
+  `src/core/economics.rs`. The known answer is the `DEV_WALLET` public key and the address the
+  README prints for it, plus RFC 8032 test 1 for the seed-to-key step. Liveness is only weakly
+  shown: a pool lists the coin, and the reference crate was last updated 2026-03-29. **Not
+  checked:** importing a printed key into a Snap wallet, and a live pool payout.
 - **`qu`, `pinch`** — Ethereum's address and key, unchanged (plain EIP-55, no chain-specific
   checksum). Quinvium is chain id 52401 and Pinch is 5261646; neither is a parameter here, because
   an Ethereum address is the same on every chain. The vectors are Ethereum's own (privkey 1 gives
