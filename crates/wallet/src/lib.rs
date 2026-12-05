@@ -254,6 +254,14 @@ pub fn address_from_secret_kind(
         let seed = families::proxima::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
         return Ok(proxima_wallet(&spec, &seed));
     }
+    // A Midstate secret is the entropy of a 24-word phrase (64 hex), with an optional `@height`.
+    if spec.family() == Family::Midstate {
+        let (entropy, height) =
+            families::midstate::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        let phrase = bip39::entropy_to_phrase(&*entropy)
+            .map_err(|e| WalletError::BadMnemonic(e.to_string()))?;
+        return midstate_wallet(&spec, &phrase, height);
+    }
     // A Core private key is a 57-byte Ed448 key, 114 hex characters.
     if spec.family() == Family::Core {
         let sk = families::core::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
@@ -356,6 +364,15 @@ pub fn generate(coin: &str, net: Network) -> Result<Wallet, WalletError> {
         let w = proxima_wallet(&spec, &seed);
         zeroize::Zeroize::zeroize(&mut seed);
         return Ok(w);
+    }
+    if spec.family() == Family::Midstate {
+        // 256 bits of entropy become a 24-word BIP39 phrase, which the official wallet imports.
+        let mut entropy = [0u8; 32];
+        getrandom::fill(&mut entropy).map_err(|_| WalletError::Entropy)?;
+        let phrase = bip39::entropy_to_phrase(&entropy);
+        zeroize::Zeroize::zeroize(&mut entropy);
+        let phrase = phrase.map_err(|e| WalletError::BadMnemonic(e.to_string()))?;
+        return midstate_wallet(&spec, &phrase, families::midstate::DEFAULT_HEIGHT);
     }
     if spec.family() == Family::Core {
         // 57 uniform bytes, as an Ed448 private key is drawn. No rejection sampling.
@@ -528,6 +545,31 @@ fn proxima_wallet(spec: &coins::CoinSpec, seed: &[u8; 32]) -> Wallet {
     }
 }
 
+/// Assemble the [`Wallet`] for a Midstate phrase: the address of MSS tree 0 at `height`, the way the
+/// official wallet's `restore` and `generate-mss` derive it. The secret is the phrase. The tree
+/// takes about a minute of CPU time at the default height, so call this once.
+fn midstate_wallet(
+    spec: &coins::CoinSpec,
+    phrase: &str,
+    height: u32,
+) -> Result<Wallet, WalletError> {
+    let master = families::midstate::master_seed(phrase)
+        .map_err(|e| WalletError::BadMnemonic(e.to_string()))?;
+    let entropy =
+        bip39::phrase_to_entropy(phrase).map_err(|e| WalletError::BadMnemonic(e.to_string()))?;
+    let mut privkey = [0u8; 32];
+    if entropy.len() == 32 {
+        privkey.copy_from_slice(&entropy);
+    }
+    Ok(Wallet {
+        coin: spec.ticker,
+        address: families::midstate::address(&master, 0, height),
+        privkey,
+        secret_hex: hexbytes::encode(&entropy),
+        secret_std: SecretStd::Mnemonic(phrase.split_whitespace().collect::<Vec<_>>().join(" ")),
+    })
+}
+
 /// Assemble the [`Wallet`] for a Core Ed448 private key, as its 114 lowercase hex characters. The
 /// key is 57 bytes, which [`Wallet::privkey`] cannot hold, so that field is zero and
 /// [`Wallet::secret_hex`] is the secret (as for Tari, whose seed is shorter). Core addresses are
@@ -599,6 +641,11 @@ pub fn address_from_mnemonic(coin: &str, phrase: &str) -> Result<Wallet, WalletE
             .collect::<Vec<_>>()
             .join(" ");
         return Ok(tari_wallet(&spec, &seed.entropy, Some(canonical)));
+    }
+    // A Midstate phrase is BIP39 (the official wallet takes any valid length), and the address is
+    // the first MSS tree at the official default height.
+    if spec.family() == Family::Midstate {
+        return midstate_wallet(&spec, phrase, families::midstate::DEFAULT_HEIGHT);
     }
     if spec.family() != Family::Nock {
         return Err(WalletError::BadMnemonic(format!(
@@ -835,9 +882,12 @@ pub(crate) fn dispatch(
         // Tari: the secret is 16 bytes of seed entropy, not a 32-byte key, so no 32-byte input
         // has a Tari address. `address_from_secret_kind` and `generate` route Tari before here.
         coins::FamilyParams::Tari => return Err(WalletError::BadTariEntropy),
-        // Core's key is 57 bytes, so it cannot arrive as `priv32`; the public entry points route
-        // around this arm (see `core_wallet`).
-        coins::FamilyParams::Core => return Err(WalletError::BadPrivKeyHex),
+        // Core's key is 57 bytes and Midstate's secret is a phrase, so neither can arrive as
+        // `priv32`; the public entry points route around this arm (see `core_wallet` and
+        // `midstate_wallet`).
+        coins::FamilyParams::Core | coins::FamilyParams::Midstate => {
+            return Err(WalletError::BadPrivKeyHex)
+        }
         // QRL: the secret is a 51-byte extended seed, so no 32-byte input has a QRL address.
         // `address_from_secret_kind` and `generate` route QRL before here.
         coins::FamilyParams::Qrl => return Err(WalletError::BadQrlSeed),
@@ -2980,5 +3030,42 @@ mod tests {
         let again = address_from_secret("xcb", &g.secret_hex, Network::Mainnet).unwrap();
         assert_eq!(again.address, g.address);
         assert_eq!(detect_family(&g.address), Some(Family::Core));
+    }
+
+    /// Midstate through the public seam, at a small tree so it runs in milliseconds: the secret is the
+    /// entropy of the BIP39 test phrase `legal winner ... title` (0x7f x 32) at height 2, and the
+    /// address is the one the official wallet derives from that phrase. The default height (10) is
+    /// pinned by the ignored test in `families/midstate.rs`.
+    #[test]
+    fn midstate_secret_through_the_public_seam() {
+        let entropy = "7f".repeat(32);
+        let w = address_from_secret("mds", &format!("{entropy}@2"), Network::Mainnet).unwrap();
+        assert_eq!(w.coin, "mds");
+        assert_eq!(
+            w.address,
+            "c9300942abee66f7017f836dc69321681cc58cf1bc46ad28d7876cde2b0f5a5a3119f702"
+        );
+        assert_eq!(w.secret_hex, entropy);
+        assert_eq!(detect_family(&w.address), Some(Family::Midstate));
+        assert_eq!(check(&w.address, Family::Midstate), Verdict::Ok);
+        match &w.secret_std {
+            SecretStd::Mnemonic(p) => {
+                assert!(p.starts_with("legal winner thank year") && p.ends_with("worth title"));
+            }
+            other => panic!("expected a mnemonic, got {other:?}"),
+        }
+        for bad in [
+            &entropy[..62],
+            "not-hex",
+            &format!("{entropy}@0"),
+            &format!("{entropy}@21"),
+        ] {
+            assert_eq!(
+                address_from_secret("mds", bad, Network::Mainnet).err(),
+                Some(WalletError::BadPrivKeyHex),
+                "{bad}"
+            );
+        }
+        assert!(address_from_mnemonic("mds", "not a phrase").is_err());
     }
 }

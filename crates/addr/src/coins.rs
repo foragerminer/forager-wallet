@@ -113,6 +113,9 @@ pub enum Family {
     /// Core Coin (XCB): `cb`, two ICAN check digits and the last 20 bytes of the SHA3-256 of an
     /// Ed448 public key, 44 lowercase hex characters in all.
     Core,
+    /// Midstate (MDS): the BLAKE3 hash of a spending script and a four-byte BLAKE3 checksum, 72
+    /// lowercase hex characters. The payout wallet is a reusable MSS address.
+    Midstate,
 }
 
 /// Zano's normal-address network prefix, `0xc5` (`Zx…`): `CURRENCY_PUBLIC_ADDRESS_BASE58_PREFIX`
@@ -406,6 +409,8 @@ pub enum FamilyParams {
     /// Core has no per-coin parameters: the `cb` prefix is the mainnet network prefix, and no
     /// other network is modelled.
     Core,
+    /// Midstate has no per-coin parameters: one address form on every network.
+    Midstate,
 }
 
 impl FamilyParams {
@@ -439,6 +444,7 @@ impl FamilyParams {
             FamilyParams::Snap => Family::Snap,
             FamilyParams::IronFish => Family::IronFish,
             FamilyParams::Core => Family::Core,
+            FamilyParams::Midstate => Family::Midstate,
         }
     }
 
@@ -1424,6 +1430,17 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::Core,
     },
+    // ---- Midstate family ----
+    // Midstate (MDS): the address is the BLAKE3 hash of a pay-to-public-key script over the master
+    // public key of an MSS (Merkle signature) tree, written as 72 hex characters with a four-byte
+    // BLAKE3 checksum. The secret is the 24-word BIP39 phrase of the official wallet. Source:
+    // ciphernom/midstate@68514c84 (GPL-3.0), facts and vectors only.
+    CoinSpec {
+        ticker: "mds",
+        name: "Midstate",
+        hd_slip44: None,
+        params: FamilyParams::Midstate,
+    },
     // ---- Xelis family ----
     // Xelis (XEL): address = bech32 (classic constant) with `:` as the separator, HRP "xel"
     // (testnet "xet"), over `compressed_ristretto(s^-1 * H) ‖ 0x00`. The private key is a
@@ -2102,6 +2119,14 @@ pub static TOKEN_GRAMMAR: &[TokenSyntax] = &[
         caveat: None,
     },
     TokenSyntax {
+        family: "midstate",
+        keys: &[],
+        flags: &[],
+        syntax: "midstate:",
+        example: "midstate:",
+        caveat: None,
+    },
+    TokenSyntax {
         family: "decred",
         keys: &[],
         flags: &[],
@@ -2253,6 +2278,7 @@ pub fn parse_token(token: &str) -> Result<CoinSpec, String> {
         "snap" => FamilyParams::Snap,
         "ironfish" => FamilyParams::IronFish,
         "core" => FamilyParams::Core,
+        "midstate" => FamilyParams::Midstate,
         // Unreachable while `TOKEN_GRAMMAR` and this match list the same families — the lookup above
         // already rejected any name the grammar does not carry.  Report it instead of panicking, so a
         // grammar row added without an arm here degrades to a clear message; the
@@ -2657,6 +2683,7 @@ mod tests {
                 FamilyParams::Snap => Family::Snap,
                 FamilyParams::IronFish => Family::IronFish,
                 FamilyParams::Core => Family::Core,
+                FamilyParams::Midstate => Family::Midstate,
             };
             assert_eq!(spec.family(), expected, "{}", spec.ticker);
         }

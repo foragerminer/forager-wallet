@@ -27,3 +27,9 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.sha2]
 opt-level = 3
+
+# Midstate's address check builds an MSS tree of 1.2 billion BLAKE3 steps at the default height, and
+# the steps are all in `forager-addr`'s BLAKE3. Optimizing just that crate keeps the small-height
+# known-answer tests fast. Release builds are unaffected.
+[profile.dev.package.forager-addr]
+opt-level = 3

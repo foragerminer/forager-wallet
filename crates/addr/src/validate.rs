@@ -179,6 +179,14 @@ pub fn detect_family(addr: &str) -> Option<Family> {
         return Some(Family::Core);
     }
 
+    // 2a-mds. Midstate: 64 hex characters of a script hash and 8 of its BLAKE3 checksum, 72 lowercase
+    //     hex characters in all, with the checksum verified, so a mistyped address is refused. The bare
+    //     64-character form has no check and is not claimed. The derivation side is
+    //     `forager-wallet`'s `families/midstate.rs`.
+    if codec::midstate::is_valid(a) {
+        return Some(Family::Midstate);
+    }
+
     // 2b. Conflux Core Space (CIP-37): the same `<prefix>:<payload>` shape and the same CashAddr
     //     checksum as the arm above, under CIP-37's own base32 alphabet. The two alphabets share
     //     most of their letters, so shape cannot separate the schemes — the checksum and the
@@ -488,6 +496,7 @@ pub fn family_name(f: Family) -> &'static str {
         Family::Snap => "Snap Coin (base-36 public key, no checksum)",
         Family::IronFish => "Iron Fish (64 hex, Jubjub point, no checksum)",
         Family::Core => "Core Coin (cb + ICAN checksum + 40 hex)",
+        Family::Midstate => "Midstate (72 hex: script hash + BLAKE3 checksum)",
     }
 }
 
@@ -2766,5 +2775,34 @@ mod tests {
             Some(Family::Core)
         );
         assert_ne!(detect_family(&CORE_VECTOR[..43]), Some(Family::Core));
+    }
+
+    /// A Midstate address: the official wallet's MSS address of a throwaway seed (tree height 3),
+    /// which `forager-wallet`'s `families/midstate.rs` derives from the seed.
+    const MIDSTATE_VECTOR: &str =
+        "0f2b5822f1368fd98c2fe27c8d7d9dba34ddeaea4f58d3ca07587b92333e99a1fc59f5d4";
+
+    #[test]
+    fn detects_midstate() {
+        assert_eq!(detect_family(MIDSTATE_VECTOR), Some(Family::Midstate));
+        assert_eq!(check(MIDSTATE_VECTOR, Family::Midstate), Verdict::Ok);
+    }
+
+    #[test]
+    fn a_midstate_address_with_a_wrong_checksum_or_shape_is_not_classified() {
+        let flipped = MIDSTATE_VECTOR.replacen("0f2b", "1f2b", 1);
+        assert_ne!(detect_family(&flipped), Some(Family::Midstate));
+        assert_ne!(
+            detect_family(&MIDSTATE_VECTOR[..71]),
+            Some(Family::Midstate)
+        );
+        assert_ne!(
+            detect_family(&MIDSTATE_VECTOR[..64]),
+            Some(Family::Midstate)
+        );
+        assert_ne!(
+            detect_family(&MIDSTATE_VECTOR.to_ascii_uppercase()),
+            Some(Family::Midstate)
+        );
     }
 }

@@ -151,7 +151,7 @@ fn mint(ticker: &str, secret: &str) -> String {
     const QUAI_KEY: &str = "1fc6218883bef255c4a260ad754511db8ffa0fd9053c8ccfd7f9675682fc9233";
     // A QRL secret is a 51-byte hexseed: the generator's own descriptor, then the 32-byte key
     // padded to the 48-byte seed.
-    let (qrl, core);
+    let (qrl, core, mds);
     let secret = match coins::lookup(ticker) {
         Some(s) if s.family() == Family::Qrl => {
             qrl = format!("010500{secret}{}", "0".repeat(32));
@@ -161,6 +161,12 @@ fn mint(ticker: &str, secret: &str) -> String {
         Some(s) if s.family() == Family::Core => {
             core = format!("{secret}{}", "0".repeat(50));
             &core
+        }
+        // A Midstate secret is the entropy of a phrase, and its default tree is 1.2 billion hashes, so
+        // a Midstate row mints from a tree of height 1 (two leaves).
+        Some(s) if s.family() == Family::Midstate => {
+            mds = format!("{secret}@1");
+            &mds
         }
         Some(s) if s.family() == Family::Tari => &secret[secret.len() - 32..],
         Some(s) if matches!(s.params, coins::FamilyParams::Quai) => QUAI_KEY,
@@ -429,6 +435,10 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
             "a base-36 integer of a free 32-byte key has no fixed lead".to_string(),
         ),
         // 64 hex characters of a Jubjub point encoding: every character is hash-dependent.
+        // 72 hex characters of a script hash and a checksum: nothing forces the first one.
+        coins::FamilyParams::Midstate => Leading::Undecided(
+            "a hex-encoded script hash has no fixed lead".to_string(),
+        ),
         coins::FamilyParams::IronFish => Leading::Undecided(
             "a hex-encoded curve point of a free key has no fixed lead".to_string(),
         ),

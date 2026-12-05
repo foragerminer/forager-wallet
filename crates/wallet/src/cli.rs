@@ -121,7 +121,10 @@ pub fn run(args: &[String]) -> Result<(), CliError> {
                     .as_deref()
                     .and_then(|c| crate::resolve_spec(c).ok())
                     .is_some_and(|s| {
-                        matches!(s.family(), Family::Nock | Family::Tari | Family::Zano)
+                        matches!(
+                            s.family(),
+                            Family::Nock | Family::Tari | Family::Zano | Family::Midstate
+                        )
                     }) =>
         {
             cmd_restore_phrase(args, coin.as_deref().unwrap_or_default())
@@ -142,6 +145,12 @@ pub fn run(args: &[String]) -> Result<(), CliError> {
 }
 
 fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), CliError> {
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Midstate) {
+        eprintln!(
+            "Building the Midstate MSS tree (1.2 billion hashes at the default height): this
+takes from several seconds to a few minutes."
+        );
+    }
     // Generate a fresh key from OS entropy (always uses the non-legacy address path).
     let fresh = crate::generate(coin, net).map_err(|e| err(e.to_string()))?;
     // For --legacy, re-derive the P2PKH address form from the same key material.
@@ -260,6 +269,28 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("owned by whoever holds the raw key above. Epic payouts are interactive");
         println!("Mimblewimble slates exchanged through epicbox, so receiving needs software");
         println!("that holds this key and speaks epicbox. Confirm with the pool before mining.");
+    }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Midstate) {
+        println!();
+        println!("This is a Midstate MSS address: a REUSABLE hash-based address (tree height 10,");
+        println!(
+            "1024 one-time signatures, tree 0 of the wallet). The secret is the 24-word BIP39"
+        );
+        println!("phrase above, as the official wallet reads it.");
+        println!(
+            "MSS is STATEFUL. Each spend uses one of the 1024 leaves, and a leaf must never sign"
+        );
+        println!(
+            "twice. This tool only makes the address. The official wallet (ciphernom/midstate)"
+        );
+        println!("must hold the key and track the leaf counter: restore the phrase there with");
+        println!("`midstate wallet restore`, which rescans the chain for the leaves already used.");
+        println!(
+            "Never sign from two copies of the wallet. Before mining, restore the phrase in the"
+        );
+        println!(
+            "official wallet and confirm that its MSS address (tree 0, height 10) is this one."
+        );
     }
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Core) {
         println!();
@@ -649,6 +680,7 @@ fn family_label(family: Family) -> &'static str {
         Family::Snap => "Snap Coin (base-36 Ed25519 public key; no checksum)",
         Family::IronFish => "Iron Fish (64 hex Jubjub point; no checksum)",
         Family::Core => "Core (cb + ICAN checksum + SHA3-256 of an Ed448 key)",
+        Family::Midstate => "Midstate (72 hex: BLAKE3 script hash + checksum; MSS, BLAKE3)",
     }
 }
 
@@ -735,6 +767,29 @@ mod tests {
         .is_err());
         // Nockchain is not an HD coin.
         assert!(run(&argv(&["new", "--hd", "--coin", "nock"])).is_err());
+    }
+
+    /// Midstate's default tree is 1.2 billion hashes, so the CLI is exercised at a small height
+    /// (the entropy of the BIP39 test phrase `legal winner ... title`). The full path is the ignored
+    /// test below.
+    #[test]
+    fn restore_midstate_at_a_small_height() {
+        let entropy = "7f".repeat(32);
+        assert!(run(&argv(&[
+            "restore",
+            &format!("{entropy}@2"),
+            "--coin",
+            "mds"
+        ]))
+        .is_ok());
+        assert!(run(&argv(&["restore", "not-hex", "--coin", "mds"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "mds"])).is_err());
+    }
+
+    #[test]
+    #[ignore = "builds a height-10 MSS tree, 1.2 billion hashes"]
+    fn new_midstate_at_the_default_height() {
+        assert!(run(&argv(&["new", "--coin", "mds"])).is_ok());
     }
 
     #[test]

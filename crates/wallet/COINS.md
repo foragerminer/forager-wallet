@@ -132,6 +132,7 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `snap` | Snap Coin | Snap (base-36 key) | no fixed prefix | — |
 | `iron` | Iron Fish | Iron Fish (Jubjub, 64 hex) | no fixed prefix | — |
 | `xcb` | Core | Core (Ed448, ICAN) | `cb…` | — |
+| `mds` | Midstate | Midstate (MSS, BLAKE3) | no fixed prefix | — |
 | `sugar` | Sugarchain | SegWit v0 | `sugar1q…` | — |
 | `advc` | AdventureCoin | SegWit v0 | `advc1q…` | — |
 | `mgpc` | Magpiecoin | SegWit v0 | `mgpc1q…` | — |
@@ -424,6 +425,24 @@ These rows need a word of explanation:
   consulted. Liveness: Core mainnet was producing blocks when researched, but no explorer was
   re-queried at the end. **Not checked:** importing a printed key into a Core wallet, and a second
   independent address vector.
+- **`mds`** — Midstate. The address is a reusable MSS (Merkle signature scheme) address, the first tree
+  (index 0) of the official wallet's HD wallet at its default height of 10, so 1024 one-time
+  signatures. It is 72 lowercase hex characters: the BLAKE3 hash of a pay-to-public-key script over
+  the tree's root, then four bytes of the BLAKE3 hash of that hash; a wrong character is refused.
+  The secret is the 24-word BIP39 phrase (empty passphrase), which the official wallet restores;
+  `Wallet::privkey` holds its 32 bytes of entropy and `secret_hex` the same as hex. `restore`
+  takes that hex, with an optional `@<height>` (1 to 20) for a tree of another height, or
+  `--mnemonic`. **MSS is stateful.** A spend uses a leaf once and never again, so the wallet that
+  spends must keep the leaf counter. This tool only makes the address, and the official wallet
+  (`midstate wallet restore`, which rediscovers trees 0 to 3 of height 10 and rescans the chain for
+  used leaves) must own the key. Building the height-10 tree is 1.2 billion BLAKE3 steps, spread
+  over the cores: seconds to a few minutes. BLAKE3 is a clean-room single-chunk implementation in
+  `forager-addr` (no new crate), checked against the official crate. Source, facts and vectors only
+  (`ciphernom/midstate@68514c84`, GPL-3.0, no code taken): the derivation was pinned by vectors from
+  a container build of the official wallet, eight tree seeds at heights 1 to 5, four phrase to seed
+  vectors and one phrase to address vector at height 10 (an ignored test, run in release). The
+  address of a real wallet minted by the official wallet was re-derived from its phrase. **Not
+  checked:** a pool payout (the pool dialect is the miner's concern), and a spend.
 - **`qu`, `pinch`** — Ethereum's address and key, unchanged (plain EIP-55, no chain-specific
   checksum). Quinvium is chain id 52401 and Pinch is 5261646; neither is a parameter here, because
   an Ethereum address is the same on every chain. The vectors are Ethereum's own (privkey 1 gives

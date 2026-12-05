@@ -64,6 +64,13 @@ Core Coin, https://github.com/core-coin/go-core, whose licence is the CORE Licen
 address layout, the prefix, one key and address pair) were taken; no source file was copied, and the
 Ed448 and checksum code is this repository's own, written from RFC 8032 and ISO 13616.
 
+crates/wallet/src/families/midstate.rs, crates/addr/src/codec/midstate.rs and the Midstate known-answer
+tests use facts and vectors from Midstate, https://github.com/ciphernom/midstate (commit 68514c84),
+whose licence is GPL-3.0. Only facts were taken (the derivation chain, domain strings, constants,
+the address layout) and the vectors were produced by running the official wallet in a container;
+no source file was copied or ported. The BLAKE3 code is this repository's own, written from the
+published BLAKE3 specification and checked against the official crate.
+
 crates/wallet/src/families/ironfish.rs and the Iron Fish known-answer test use facts and two test
 vectors from Iron Fish, https://github.com/iron-fish/ironfish, whose licence is MPL-2.0. Only facts
 (constants, personalization strings, vectors) were taken; no source file was copied or ported, and
