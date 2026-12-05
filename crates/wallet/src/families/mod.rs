@@ -1,6 +1,7 @@
 pub(crate) mod alephium;
 pub(crate) mod carrot;
 pub(crate) mod conflux;
+pub(crate) mod core;
 pub(crate) mod cryptonote;
 pub(crate) mod decred;
 pub(crate) mod epic;

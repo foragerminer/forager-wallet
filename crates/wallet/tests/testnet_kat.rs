@@ -260,6 +260,8 @@ fn declares_testnet(params: &coins::FamilyParams) -> bool {
         | coins::FamilyParams::Snap
         // Iron Fish: one address form on every network.
         | coins::FamilyParams::IronFish
+        // Core: one address form (the mainnet `cb` prefix); no other network is modelled.
+        | coins::FamilyParams::Core
         | coins::FamilyParams::Ethereum => false,
     }
 }

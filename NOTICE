@@ -59,6 +59,11 @@ crates/wallet/src/families/nexa.rs and the Nexa known-answer tests use facts and
 from Nexa, https://gitlab.com/nexa/nexa and https://github.com/nexa/libnexa-ts, licensed under the
 MIT licence. The code is written from those projects' published constants and vectors, not copied.
 
+crates/wallet/src/families/core.rs and the Core known-answer test use facts and one test vector from
+Core Coin, https://github.com/core-coin/go-core, whose licence is the CORE License. Only facts (the
+address layout, the prefix, one key and address pair) were taken; no source file was copied, and the
+Ed448 and checksum code is this repository's own, written from RFC 8032 and ISO 13616.
+
 crates/wallet/src/families/ironfish.rs and the Iron Fish known-answer test use facts and two test
 vectors from Iron Fish, https://github.com/iron-fish/ironfish, whose licence is MPL-2.0. Only facts
 (constants, personalization strings, vectors) were taken; no source file was copied or ported, and

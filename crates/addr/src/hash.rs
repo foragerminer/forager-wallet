@@ -148,8 +148,21 @@ fn xor_rate_block(state: &mut [u64; 25], block: &[u8; RATE]) {
 ///
 /// Public because the sibling `forager-wallet` crate derives Ethereum and CryptoNote addresses with
 /// the same hash this crate verifies them with, and one implementation of a consensus-critical hash
-/// is better than two. It is the only item this module exports outside the crate.
+/// is better than two. It and [`sha3_256`] are the items this module exports outside the crate.
 pub fn keccak256(data: &[u8]) -> [u8; 32] {
+    sponge256(data, 0x01)
+}
+
+/// Compute FIPS 202 SHA3-256 of `data`: the Keccak sponge of [`keccak256`] with the `0x06` domain
+/// byte. Public for the same reason: `forager-wallet` derives Core Coin addresses with it, on the
+/// one permutation this crate already has.
+pub fn sha3_256(data: &[u8]) -> [u8; 32] {
+    sponge256(data, 0x06)
+}
+
+/// The 256-bit Keccak sponge (rate 136 bytes) with the given domain byte, `0x01` for original
+/// Keccak and `0x06` for SHA-3.
+fn sponge256(data: &[u8], domain: u8) -> [u8; 32] {
     let mut state = [0u64; 25];
 
     // Absorb all complete rate-sized blocks.
@@ -169,7 +182,7 @@ pub fn keccak256(data: &[u8]) -> [u8; 32] {
     let mut block = [0u8; RATE];
     let tail = &data[pos..];
     block[..tail.len()].copy_from_slice(tail);
-    block[tail.len()] ^= 0x01; // original Keccak domain byte (first padding bit)
+    block[tail.len()] ^= domain; // domain byte (first padding bit)
     block[RATE - 1] ^= 0x80; // terminating `1`-bit of pad10*1
     xor_rate_block(&mut state, &block);
     keccak_f(&mut state);
@@ -313,6 +326,7 @@ pub fn double_blake256(data: &[u8]) -> [u8; 32] {
 mod tests {
     use super::{
         blake256, blake2b256, double_blake256, double_groestl512, double_sha256, keccak256,
+        sha3_256,
     };
     use crate::hexbytes;
 
@@ -506,5 +520,29 @@ mod tests {
     #[test]
     fn double_blake256_is_blake256_applied_twice() {
         assert_eq!(double_blake256(b"abc"), blake256(&blake256(b"abc")));
+    }
+
+    /// FIPS 202 known answers: the empty message, `"abc"`, and the two lengths either side of the rate block.
+    #[test]
+    fn sha3_256_matches_fips_202() {
+        let hex = |d: [u8; 32]| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(
+            hex(sha3_256(b"")),
+            "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a"
+        );
+        assert_eq!(
+            hex(sha3_256(b"abc")),
+            "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532"
+        );
+        // 135 and 136 bytes of 0xa3 (the block boundary), checked against Python's `hashlib`.
+        assert_eq!(
+            hex(sha3_256(&[0xa3; 135])),
+            "d51927265ca4bf0cc8b4453387700918c03f8894e395ad437d4573f3be4d2c34"
+        );
+        assert_eq!(
+            hex(sha3_256(&[0xa3; 136])),
+            "0adf6bfb359ae40019b67d8c49c361574b70242a6b752de6f9e0d426ca177f7a"
+        );
+        assert_ne!(sha3_256(b"abc"), keccak256(b"abc"));
     }
 }

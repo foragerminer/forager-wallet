@@ -110,6 +110,9 @@ pub enum Family {
     /// Iron Fish (IRON): the 32-byte Jubjub encoding of `ivk · P` as 64 lowercase hex characters.
     /// No diversifier, no prefix and **no checksum**.
     IronFish,
+    /// Core Coin (XCB): `cb`, two ICAN check digits and the last 20 bytes of the SHA3-256 of an
+    /// Ed448 public key, 44 lowercase hex characters in all.
+    Core,
 }
 
 /// Zano's normal-address network prefix, `0xc5` (`Zx…`): `CURRENCY_PUBLIC_ADDRESS_BASE58_PREFIX`
@@ -400,6 +403,9 @@ pub enum FamilyParams {
     Snap,
     /// Iron Fish has no per-coin parameters: one address form on every network.
     IronFish,
+    /// Core has no per-coin parameters: the `cb` prefix is the mainnet network prefix, and no
+    /// other network is modelled.
+    Core,
 }
 
 impl FamilyParams {
@@ -432,6 +438,7 @@ impl FamilyParams {
             FamilyParams::Proxima => Family::Proxima,
             FamilyParams::Snap => Family::Snap,
             FamilyParams::IronFish => Family::IronFish,
+            FamilyParams::Core => Family::Core,
         }
     }
 
@@ -1406,6 +1413,17 @@ pub static COINS: &[CoinSpec] = &[
         hd_slip44: None,
         params: FamilyParams::IronFish,
     },
+    // ---- Core family ----
+    // Core Coin (XCB): Ed448 (RFC 8032) keys; address = "cb" + ICAN check digits + the last 20 bytes
+    // of SHA3-256(public key), 44 hex characters. The secret is the 57-byte Ed448 private key
+    // (114 hex). Source: core-coin/go-core common/types.go and crypto/crypto_test.go (facts and
+    // the vector only; the repository's licence is the custom CORE License, so no code was taken).
+    CoinSpec {
+        ticker: "xcb",
+        name: "Core",
+        hd_slip44: None,
+        params: FamilyParams::Core,
+    },
     // ---- Xelis family ----
     // Xelis (XEL): address = bech32 (classic constant) with `:` as the separator, HRP "xel"
     // (testnet "xet"), over `compressed_ristretto(s^-1 * H) ‖ 0x00`. The private key is a
@@ -2076,6 +2094,14 @@ pub static TOKEN_GRAMMAR: &[TokenSyntax] = &[
         ),
     },
     TokenSyntax {
+        family: "core",
+        keys: &[],
+        flags: &[],
+        syntax: "core:",
+        example: "core:",
+        caveat: None,
+    },
+    TokenSyntax {
         family: "decred",
         keys: &[],
         flags: &[],
@@ -2226,6 +2252,7 @@ pub fn parse_token(token: &str) -> Result<CoinSpec, String> {
         "proxima" => FamilyParams::Proxima,
         "snap" => FamilyParams::Snap,
         "ironfish" => FamilyParams::IronFish,
+        "core" => FamilyParams::Core,
         // Unreachable while `TOKEN_GRAMMAR` and this match list the same families — the lookup above
         // already rejected any name the grammar does not carry.  Report it instead of panicking, so a
         // grammar row added without an arm here degrades to a clear message; the
@@ -2629,6 +2656,7 @@ mod tests {
                 FamilyParams::Proxima => Family::Proxima,
                 FamilyParams::Snap => Family::Snap,
                 FamilyParams::IronFish => Family::IronFish,
+                FamilyParams::Core => Family::Core,
             };
             assert_eq!(spec.family(), expected, "{}", spec.ticker);
         }

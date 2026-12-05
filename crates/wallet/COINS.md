@@ -131,6 +131,7 @@ may carry exactly one of two markers, and a marker is the only way a row can cla
 | `prox` | Proxima | Proxima (a/ holder id) | `a/…` | — |
 | `snap` | Snap Coin | Snap (base-36 key) | no fixed prefix | — |
 | `iron` | Iron Fish | Iron Fish (Jubjub, 64 hex) | no fixed prefix | — |
+| `xcb` | Core | Core (Ed448, ICAN) | `cb…` | — |
 | `sugar` | Sugarchain | SegWit v0 | `sugar1q…` | — |
 | `advc` | AdventureCoin | SegWit v0 | `advc1q…` | — |
 | `mgpc` | Magpiecoin | SegWit v0 | `mgpc1q…` | — |
@@ -411,6 +412,18 @@ These rows need a word of explanation:
   `ironfish/src/wallet/exporter/encoders/json.test.ts`. Liveness is uncertain: the repository was
   active on 2026-10-30, and Kryptex announced it would drop IRON on 2026-11-10. **Not checked:**
   importing a printed key into the official wallet, a mnemonic phrase, and a live pool payout.
+- **`xcb`** — Core. Keys are Ed448 (RFC 8032) keys, with a clean-room `num-bigint` Edwards448 and
+  SHAKE256 from the `shake` crate. The address is `cb`, two ICAN (ISO 13616) check digits and the
+  last 20 bytes of the FIPS 202 SHA3-256 of the 57-byte public key, 44 lowercase hex characters;
+  a wrong digit is refused. The secret is the 57-byte private key as 114 hex characters, so
+  `Wallet::privkey` (32 bytes) is zero and `secret_hex` holds the key. Mainnet only. The one
+  address vector is `go-core`'s `crypto/crypto_test.go`, which pins the check-digit rule and the
+  hash; the Ed448 step is pinned by RFC 8032's first Ed448 vector, and the vector key's public key
+  was also cross-checked against OpenSSL (Python `cryptography`). Source, facts and vectors only:
+  the repository's CORE License was not met by taking code, and its GPL Ed448 package was not
+  consulted. Liveness: Core mainnet was producing blocks when researched, but no explorer was
+  re-queried at the end. **Not checked:** importing a printed key into a Core wallet, and a second
+  independent address vector.
 - **`qu`, `pinch`** — Ethereum's address and key, unchanged (plain EIP-55, no chain-specific
   checksum). Quinvium is chain id 52401 and Pinch is 5261646; neither is a parameter here, because
   an Ethereum address is the same on every chain. The vectors are Ethereum's own (privkey 1 gives

@@ -427,6 +427,8 @@ fn leading_characters(spec: &coins::CoinSpec) -> Leading {
         coins::FamilyParams::IronFish => Leading::Undecided(
             "a hex-encoded curve point of a free key has no fixed lead".to_string(),
         ),
+        // `"cb"` then two check digits then hex: the prefix is forced, and the digits are not.
+        coins::FamilyParams::Core => Leading::Forced(forager_addr::codec::core::PREFIX.to_string()),
         coins::FamilyParams::Decred => shared_leading_characters(
             &base58::encode(&payload_end(
                 &forager_addr::coins::DECRED_P2PKH_VERSION,

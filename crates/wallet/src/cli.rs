@@ -261,6 +261,12 @@ fn cmd_new(coin: &str, net: Network, legacy: bool, testnet: bool) -> Result<(), 
         println!("Mimblewimble slates exchanged through epicbox, so receiving needs software");
         println!("that holds this key and speaks epicbox. Confirm with the pool before mining.");
     }
+    if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::Core) {
+        println!();
+        println!("The raw key is the 57-byte Ed448 private key of a Core wallet (114 hex");
+        println!("characters). Core wallets import the private key in this form. Before mining,");
+        println!("import the key and confirm that the wallet shows the same address.");
+    }
     if crate::resolve_spec(coin).map(|s| s.family()) == Ok(Family::IronFish) {
         println!();
         println!("The raw key is the 32-byte spending key of an Iron Fish wallet. An Iron Fish");
@@ -642,6 +648,7 @@ fn family_label(family: Family) -> &'static str {
         Family::Proxima => "Proxima (a/ + BLAKE2b-256 holder id, Ed25519; no checksum)",
         Family::Snap => "Snap Coin (base-36 Ed25519 public key; no checksum)",
         Family::IronFish => "Iron Fish (64 hex Jubjub point; no checksum)",
+        Family::Core => "Core (cb + ICAN checksum + SHA3-256 of an Ed448 key)",
     }
 }
 
@@ -728,6 +735,15 @@ mod tests {
         .is_err());
         // Nockchain is not an HD coin.
         assert!(run(&argv(&["new", "--hd", "--coin", "nock"])).is_err());
+    }
+
+    #[test]
+    fn new_and_restore_core() {
+        assert!(run(&argv(&["new", "--coin", "xcb"])).is_ok());
+        let sk = "69bb68c3a00a0cd9cbf2cab316476228c758329bbfe0b1759e8634694a9497afea05bcbf24e2aa0627eac4240484bb71de646a9296872a3c0e";
+        assert!(run(&argv(&["restore", sk, "--coin", "xcb"])).is_ok());
+        assert!(run(&argv(&["restore", "not-hex", "--coin", "xcb"])).is_err());
+        assert!(run(&argv(&["new", "--hd", "--coin", "xcb"])).is_err());
     }
 
     #[test]

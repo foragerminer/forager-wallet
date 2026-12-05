@@ -254,6 +254,11 @@ pub fn address_from_secret_kind(
         let seed = families::proxima::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
         return Ok(proxima_wallet(&spec, &seed));
     }
+    // A Core private key is a 57-byte Ed448 key, 114 hex characters.
+    if spec.family() == Family::Core {
+        let sk = families::core::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
+        return Ok(core_wallet(&spec, &sk));
+    }
     // An Iron Fish spending key is any 32 bytes, written as 64 hex.
     if spec.family() == Family::IronFish {
         let sk = families::ironfish::parse_secret(secret_hex).ok_or(WalletError::BadPrivKeyHex)?;
@@ -350,6 +355,14 @@ pub fn generate(coin: &str, net: Network) -> Result<Wallet, WalletError> {
         getrandom::fill(&mut seed).map_err(|_| WalletError::Entropy)?;
         let w = proxima_wallet(&spec, &seed);
         zeroize::Zeroize::zeroize(&mut seed);
+        return Ok(w);
+    }
+    if spec.family() == Family::Core {
+        // 57 uniform bytes, as an Ed448 private key is drawn. No rejection sampling.
+        let mut sk = [0u8; curves::ed448::KEY_LEN];
+        getrandom::fill(&mut sk).map_err(|_| WalletError::Entropy)?;
+        let w = core_wallet(&spec, &sk);
+        zeroize::Zeroize::zeroize(&mut sk);
         return Ok(w);
     }
     if spec.family() == Family::IronFish {
@@ -512,6 +525,20 @@ fn proxima_wallet(spec: &coins::CoinSpec, seed: &[u8; 32]) -> Wallet {
         privkey: *seed,
         secret_hex: hexbytes::encode(seed),
         secret_std: SecretStd::RawHex(hexbytes::encode(seed)),
+    }
+}
+
+/// Assemble the [`Wallet`] for a Core Ed448 private key, as its 114 lowercase hex characters. The
+/// key is 57 bytes, which [`Wallet::privkey`] cannot hold, so that field is zero and
+/// [`Wallet::secret_hex`] is the secret (as for Tari, whose seed is shorter). Core addresses are
+/// network-agnostic here: the `cb` prefix is mainnet, and no other network is modelled.
+fn core_wallet(spec: &coins::CoinSpec, sk: &[u8; curves::ed448::KEY_LEN]) -> Wallet {
+    Wallet {
+        coin: spec.ticker,
+        address: families::core::address(sk),
+        privkey: [0u8; 32],
+        secret_hex: hexbytes::encode(sk),
+        secret_std: SecretStd::RawHex(hexbytes::encode(sk)),
     }
 }
 
@@ -808,6 +835,9 @@ pub(crate) fn dispatch(
         // Tari: the secret is 16 bytes of seed entropy, not a 32-byte key, so no 32-byte input
         // has a Tari address. `address_from_secret_kind` and `generate` route Tari before here.
         coins::FamilyParams::Tari => return Err(WalletError::BadTariEntropy),
+        // Core's key is 57 bytes, so it cannot arrive as `priv32`; the public entry points route
+        // around this arm (see `core_wallet`).
+        coins::FamilyParams::Core => return Err(WalletError::BadPrivKeyHex),
         // QRL: the secret is a 51-byte extended seed, so no 32-byte input has a QRL address.
         // `address_from_secret_kind` and `generate` route QRL before here.
         coins::FamilyParams::Qrl => return Err(WalletError::BadQrlSeed),
@@ -2927,5 +2957,28 @@ mod tests {
         let again = address_from_secret("iron", &g.secret_hex, Network::Mainnet).unwrap();
         assert_eq!(again.address, g.address);
         assert_eq!(g.address.len(), 64);
+    }
+
+    /// Core through the public seam: the `go-core` test key, with detection, and a generated key
+    /// that round-trips.
+    #[test]
+    fn core_private_key_through_the_public_seam() {
+        const SK: &str = "69bb68c3a00a0cd9cbf2cab316476228c758329bbfe0b1759e8634694a9497af\
+                          ea05bcbf24e2aa0627eac4240484bb71de646a9296872a3c0e";
+        let w = address_from_secret("xcb", SK, Network::Mainnet).unwrap();
+        assert_eq!(w.coin, "xcb");
+        assert_eq!(w.address, "cb82a5fd22b9bee8b8ab877c86e0a2c21765e1d5bfc5");
+        assert_eq!(w.secret_hex, SK);
+        assert_eq!(detect_family(&w.address), Some(Family::Core));
+        assert_eq!(check(&w.address, Family::Core), Verdict::Ok);
+        assert_eq!(
+            address_from_secret("xcb", &SK[..112], Network::Mainnet).err(),
+            Some(WalletError::BadPrivKeyHex)
+        );
+        let g = generate("xcb", Network::Mainnet).unwrap();
+        assert_eq!(g.secret_hex.len(), 114);
+        let again = address_from_secret("xcb", &g.secret_hex, Network::Mainnet).unwrap();
+        assert_eq!(again.address, g.address);
+        assert_eq!(detect_family(&g.address), Some(Family::Core));
     }
 }

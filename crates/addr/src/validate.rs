@@ -24,7 +24,7 @@ use std::sync::OnceLock;
 
 use sha2::{Digest, Sha256};
 
-use crate::codec::{base58, bech32, cashaddr, conflux, cryptonote, nock, tari};
+use crate::codec::{self, base58, bech32, cashaddr, conflux, cryptonote, nock, tari};
 use crate::coins::{
     Family, FamilyParams, COINS, DECRED_P2PKH_VERSION, EPICBOX_VERSION, GROESTLCOIN_HRP,
     GROESTLCOIN_P2PKH_VERSION, GROESTLCOIN_P2PKH_VERSION_TESTNET, IRONFISH_ADDRESS_HEX_LEN,
@@ -170,6 +170,13 @@ pub fn detect_family(addr: &str) -> Option<Family> {
         {
             return Some(Family::Proxima);
         }
+    }
+
+    // 2a-core. Core Coin: `cb`, two ICAN check digits and 40 lowercase hex characters. 44
+    //     characters of hex with a prefix and a checksum, so no other family claims it and a
+    //     mistyped one is refused. The derivation side is `forager-wallet`'s `families/core.rs`.
+    if codec::core::is_valid(a) {
+        return Some(Family::Core);
     }
 
     // 2b. Conflux Core Space (CIP-37): the same `<prefix>:<payload>` shape and the same CashAddr
@@ -480,6 +487,7 @@ pub fn family_name(f: Family) -> &'static str {
         Family::Proxima => "Proxima (a/ + holder id hex, no checksum)",
         Family::Snap => "Snap Coin (base-36 public key, no checksum)",
         Family::IronFish => "Iron Fish (64 hex, Jubjub point, no checksum)",
+        Family::Core => "Core Coin (cb + ICAN checksum + 40 hex)",
     }
 }
 
@@ -2739,5 +2747,24 @@ mod tests {
             detect_family(&format!("{}g", &a[..63])),
             Some(Family::IronFish)
         );
+    }
+
+    /// A Core address: the `go-core` test key's, which `forager-wallet`'s `families/core.rs` derives
+    /// from the key.
+    const CORE_VECTOR: &str = "cb82a5fd22b9bee8b8ab877c86e0a2c21765e1d5bfc5";
+
+    #[test]
+    fn detects_core() {
+        assert_eq!(detect_family(CORE_VECTOR), Some(Family::Core));
+        assert_eq!(check(CORE_VECTOR, Family::Core), Verdict::Ok);
+    }
+
+    #[test]
+    fn a_core_address_with_a_wrong_checksum_is_not_classified() {
+        assert_ne!(
+            detect_family(&CORE_VECTOR.replace("cb82", "cb83")),
+            Some(Family::Core)
+        );
+        assert_ne!(detect_family(&CORE_VECTOR[..43]), Some(Family::Core));
     }
 }
