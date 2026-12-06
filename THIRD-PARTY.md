@@ -65,7 +65,7 @@ Generated from `cargo metadata`. 92 third-party packages.
 | `libc` | 0.2.191 | MIT OR Apache-2.0 |
 | `ml-dsa` | 0.1.2 | Apache-2.0 OR MIT |
 | `module-lattice` | 0.2.4 | Apache-2.0 OR MIT |
-| `num-bigint` | 0.4.8 | MIT OR Apache-2.0 |
+| `num-bigint` | 0.5.1 | MIT OR Apache-2.0 |
 | `num-integer` | 0.1.47 | MIT OR Apache-2.0 |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 |
 | `once_cell` | 1.21.4 | MIT OR Apache-2.0 |
@@ -2059,7 +2059,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### num-bigint 0.4.8 — MIT OR Apache-2.0
+### num-bigint 0.5.1 — MIT OR Apache-2.0
 
 <https://github.com/rust-num/num-bigint>
 

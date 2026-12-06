@@ -1,6 +1,6 @@
 [package]
 name = "forager-addr"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -31,7 +31,7 @@ blake2b_simd = "1"
 # Base58 is not a power-of-two alphabet, so decoding needs bignum arithmetic. Pure arithmetic
 # crates: no entropy source, no curve, no network. Keeping them here does not weaken the claim
 # above, which is about key generation, not about integers.
-num-bigint = "0.4"
+num-bigint = "0.5"
 num-traits = "0.2"
 # Groestl-512, for the Groestlcoin base58check checksum (double Groestl-512, the first four bytes:
 # `Groestlcoin/groestlcoin` `src/base58.cpp` → `XCoin::HashForAddress`). A third hash for a third
